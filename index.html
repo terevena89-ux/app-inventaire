@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Inventaire</title>
   <meta name="description" content="Où sont rangés mes objets.">
-  <meta name="theme-color" content="#F6F4EF">
+  <meta name="theme-color" content="#F4F0E8">
   <script>
     // Thème (auto / clair / sombre) et animations, posés AVANT l'affichage (pas de flash blanc).
     (function () {
@@ -16,7 +16,7 @@
       function appliquer() {
         var theme = choix === "auto" ? (sombreTel.matches ? "sombre" : "clair") : choix;
         document.documentElement.dataset.theme = theme;
-        document.querySelector('meta[name="theme-color"]').content = theme === "sombre" ? "#171c24" : "#F6F4EF";
+        document.querySelector('meta[name="theme-color"]').content = theme === "sombre" ? "#171c24" : "#F4F0E8";
       }
       appliquer();
       sombreTel.addEventListener("change", appliquer);
@@ -32,7 +32,7 @@
 
 <section id="ecran-connexion" class="ecran" hidden>
   <div class="connexion">
-    <img src="icones/icone.svg" alt="" width="72" height="72">
+    <img src="icones/icone.svg" alt="" width="84" height="84">
     <h1>Inventaire</h1>
     <button id="btn-connexion" class="btn plein">Se connecter avec Google</button>
     <p id="connexion-erreur" class="erreur" hidden></p>
@@ -40,24 +40,18 @@
 </section>
 
 <section id="ecran-accueil" class="ecran" hidden>
-  <header class="barre">
-    <h1 class="logo">Inventaire</h1>
-    <button class="btn-icone" id="btn-vues" aria-label="Tout voir"><svg class="ic"><use href="icones/icones.svg#objets"></use></svg></button>
-    <button class="btn-icone" data-aller="reglages" aria-label="Réglages"><svg class="ic"><use href="icones/icones.svg#settings"></use></svg></button>
-  </header>
-  <div class="recherche">
+  <!-- En-tête : accueil (logo), dans un endroit (← nom ⋯), ou « Tout ». Rempli par app.js -->
+  <header id="tete" class="tete"></header>
+  <div id="zone-recherche" class="recherche">
     <svg class="ic"><use href="icones/icones.svg#search"></use></svg>
-    <input id="recherche" type="search" placeholder="Rechercher" aria-label="Rechercher">
+    <input id="recherche" type="search" placeholder="Où est… ?" aria-label="Rechercher">
     <button class="btn-icone petit" id="effacer-recherche" aria-label="Effacer" hidden><svg class="ic"><use href="icones/icones.svg#x"></use></svg></button>
   </div>
   <div id="filtres" class="filtres" hidden></div>
-  <!-- Fil d'Ariane (Tout › Appart › Chambre) : on peut aussi y lâcher un objet glissé -->
-  <nav id="fil" class="fil"></nav>
-  <div id="courant" class="courant" hidden></div>
   <div id="plan" class="plan-zone" hidden></div>
   <div id="facade" class="facade-zone" hidden></div>
+  <div id="croquis-vue" class="croquis-zone" hidden></div>
   <div id="liste" class="liste"></div>
-  <!-- Onglets Objets / Escalier : réglages du classement + liste -->
   <div id="onglet-outils" class="onglet-outils" hidden></div>
   <div id="vue-onglet" class="liste" hidden></div>
   <!-- Ajout rapide : on tape un nom, Entrée, c'est rangé ici -->
@@ -67,8 +61,8 @@
     <button type="button" class="btn-icone" id="ar-photo" aria-label="Photo"><svg class="ic"><use href="icones/icones.svg#camera"></use></svg></button>
     <button type="submit" class="btn-icone ar-ok" id="ar-ok" aria-label="Ajouter" hidden><svg class="ic"><use href="icones/icones.svg#plus"></use></svg></button>
     <input type="file" id="ar-fichier" accept="image/*" hidden>
-    <button type="button" class="btn plein ar-popup" data-action="ajouter-popup"><svg class="ic"><use href="icones/icones.svg#plus"></use></svg>Ajouter</button>
   </form>
+  <button id="fab" class="fab" data-action="ajouter-popup" hidden><svg class="ic"><use href="icones/icones.svg#plus"></use></svg>Ajouter</button>
 </section>
 
 <section id="ecran-reglages" class="ecran modale" hidden>
@@ -97,6 +91,9 @@
       <div class="reg"><span>Vibrations</span>
         <div class="seg"><button data-vib-choix="oui">Oui</button><button data-vib-choix="non">Non</button></div>
       </div>
+    </div>
+    <div class="sect">Plus</div>
+    <div class="groupe">
       <button class="reg" data-aller="archive"><span>Archive</span><span class="val"><svg class="ic"><use href="icones/icones.svg#chevron-right"></use></svg></span></button>
       <button class="reg" id="ouvrir-notes"><span>Notes</span><span class="val"><svg class="ic"><use href="icones/icones.svg#chevron-right"></use></svg></span></button>
     </div>

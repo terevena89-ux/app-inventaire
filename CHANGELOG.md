@@ -1,5 +1,17 @@
 # Inventaire — journal des nouveautés
 
+## 0.9.0 — 2026-11-27 (branche `refonte`, à essayer)
+Refonte : plus agréable, plus simple, plus « carton ».
+- Nouveau look : fond papier chaud, cartes blanches, contenants en **tuiles** avec un couvercle kraft (ou la couleur choisie), objets en lignes serrées dans une carte.
+- Accueil : grande recherche « Où est… ? », carte du lieu principal (plan + pièces en puces, ou pièces en tuiles s'il n'y a pas de plan), autres lieux en tuiles, **Récents** (derniers objets rangés), bouton rond **Ajouter** (objet par défaut). Premier lancement : bouton « Ajouter un lieu ».
+- Dans un endroit : en-tête « ← nom » avec le chemin dessous (toucher un morceau y va, on peut y lâcher un objet), loupe pour **chercher seulement ici**, ⋯ pour la fiche. Tuiles = nom + « sert à » + aperçu de ce qu'il y a dedans.
+- **Sert à** : nouveau champ pour les contenants (« Affaires de rando »), affiché sous le nom, cherchable, dans l'Excel.
+- **Croquis** : dessiner au doigt une boîte, un meuble… (crayon fin / moyen / gros, gomme, annuler) ; affiché en haut de l'endroit, cadré sur le dessin. Menu ⋯ › Croquis / Retirer le croquis.
+- Vue de face **en option** : plus de bouton qui pousse à la créer ; ⋯ › Vue de face / Retirer la vue de face (les cases restent).
+- Le plan n'apparaît plus dans un meuble, une boîte ou un tiroir (seulement lieu et pièce). « Dessiner le plan » : ⋯ du lieu.
+- Fiche : « sert à », contenu en puces touchables.
+- Corrigé : icône de l'appli vide (fond sans taille) ; modèle de vue de face qui créait des cases en double (« Tiroir 1 » deux fois) — les cases déjà là sont reprises avec leur contenu ; fermer une fenêtre pouvait ramener à un ancien écran.
+
 ## 0.8.1 — 2026-11-26
 Accueil épuré.
 - Accueil : seulement le lieu principal avec son plan (toucher une pièce l'ouvre), puis les autres lieux. Pas de plan dessiné : bouton « Dessiner le plan ». Le plan de l'accueil ne se replie plus.

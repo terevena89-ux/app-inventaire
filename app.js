@@ -20,7 +20,7 @@ import { normaliserPlan, planVide, vueHTML, ouvrirEditeur, fermerEditeur, editeu
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.8.1";
+const VERSION = "v0.9.0";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -66,6 +66,8 @@ function normaliser(id, d) {
     type: TYPES[d.type] ? d.type : "objet",
     parent: String(d.parent || ""),
     note: String(d.note || ""),
+    sertA: String(d.sertA || "").trim().slice(0, 120),   // v0.9 : à quoi sert un contenant (« affaires de rando »)
+    croquis: normaliserCroquis(d.croquis),                // v0.9 : dessin libre à la main
     tags: Array.isArray(d.tags) ? [...new Set(d.tags.map(t => String(t).trim()).filter(Boolean))] : [],
     photo: typeof d.photo === "string" && d.photo.startsWith("data:image/") ? d.photo : "",
     historique: Array.isArray(d.historique)
@@ -87,6 +89,18 @@ function normaliser(id, d) {
 const ETATS = { aranger: "À ranger", introuvable: "Introuvable" };
 const COULEURS = ["jaune", "corail", "rose", "violet", "bleu", "turquoise", "vert", "gris"];
 const RAISONS = { jete: "Jeté", donne: "Donné", vendu: "Vendu", perdu: "Perdu", autre: "Autre" };
+// Croquis = { ratio (hauteur / largeur), traits: [{ e: épaisseur, d: "x,y x,y …" }] } dans un cadre de 1000 de large.
+// Traits en texte : Firestore refuse les tableaux de tableaux ; et un dessin vectoriel reste net en clair comme en sombre.
+const EPAISSEURS = [4, 10, 24];
+function normaliserCroquis(c) {
+  if (!c || !Array.isArray(c.traits)) return null;
+  let total = 0;
+  const traits = c.traits.filter(t => t && typeof t.d === "string" && /^[\d ,.-]+$/.test(t.d))
+    .map(t => ({ e: EPAISSEURS.includes(+t.e) ? +t.e : 4, d: t.d }))
+    .filter(t => (total += t.d.length) < 400000);   // garde le document sous la limite Firestore (1 Mo)
+  const ratio = Math.min(3, Math.max(0.3, Number(c.ratio) || 0.75));
+  return traits.length ? { ratio: Math.round(ratio * 1000) / 1000, traits } : null;
+}
 // Achat = { date, garantie (AAAA-MM-JJ), prix (€), facture (photo) } ; null si rien n'est rempli
 function normaliserAchat(a) {
   if (!a || typeof a !== "object") return null;
@@ -270,10 +284,9 @@ function descendants(id) {
 let dansId = "";
 let hashActuel = "";   // adresse de l'écran affiché (sans le #)
 let hashSous = "";     // écran de base sous une fenêtre (fiche, réglages…) : on y revient en la fermant
-const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "modeles", "case", "plan", "reglages", "theme", "archive"];
+const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "modeles", "case", "plan", "croquis", "reglages", "theme", "archive"];
 const cleDe = h => String(h).split("=")[0];
 function naviguer(adresse) {
-  if (COUCHES.includes(cleDe(adresse)) && !COUCHES.includes(cleDe(hashActuel))) hashSous = hashActuel;
   if (history.state?.socle) history.pushState({ appli: 1 }, "", "#" + adresse);   // ré-armer le retour
   else history.replaceState({ appli: 1 }, "", "#" + adresse);
   router();
@@ -284,7 +297,7 @@ function cibleRetour() {
   const cle = cleDe(hashActuel);
   if (cle === "theme" || cle === "archive") return "reglages";
   if (COUCHES.includes(cle)) return COUCHES.includes(cleDe(hashSous)) ? "" : hashSous;
-  if ($("recherche").value.trim() || filtre) return "effacer";
+  if ($("recherche").value.trim() || filtre || rechercheIci) return "effacer";
   if (onglet !== "maison") return dansId ? "dans=" + dansId : "";
   if (dansId) {
     const e = elements.get(dansId), p = e && elements.get(e.parent);
@@ -296,7 +309,7 @@ function retour() {
   if (document.querySelector(".visionneuse")) { document.querySelectorAll(".visionneuse").forEach(v => v.remove()); return true; }
   const c = cibleRetour();
   if (c === null) return false;
-  if (c === "effacer") { $("recherche").value = ""; filtre = ""; afficherAccueil(); return true; }
+  if (c === "effacer") { $("recherche").value = ""; filtre = ""; rechercheIci = false; afficherAccueil(); return true; }
   naviguer(c);
   return true;
 }
@@ -328,6 +341,8 @@ function fermerVoile() { cancelAnimationFrame(animEndroit); clearTimeout(animEnd
 function router() {
   if (!MODE_DEMO && !uid) return;
   const h = decodeURIComponent(location.hash.slice(1));
+  // Écran de base sous une fenêtre : noté ici (et pas dans naviguer) pour suivre aussi les adresses changées autrement
+  if (COUCHES.includes(cleDe(h)) && !COUCHES.includes(cleDe(hashActuel))) hashSous = hashActuel;
   hashActuel = h;
   const [cle, val = ""] = h.split("=");
   if (MODALES.includes(cle)) {
@@ -339,29 +354,32 @@ function router() {
   const avant = dansId;
   if (cle === "dans") dansId = elements.has(val) ? val : "";
   else if (!cle) dansId = "";
+  // Autre endroit : la recherche « ici » se referme
+  if (avant !== dansId && rechercheIci) { rechercheIci = false; $("recherche").value = ""; }
   // Glissement doux : entrer dans un contenant = la liste arrive de droite, remonter = de gauche
   if (avant !== dansId && !animationsReduites()) {
     const entre = !avant || (elements.get(dansId) && ancetres(elements.get(dansId)).some(a => a.id === avant));
     const dx = entre ? 26 : -26;
-    requestAnimationFrame(() => ["courant", "plan", "facade", "liste"].forEach(i => $(i).animate(
+    requestAnimationFrame(() => ["tete", "plan", "facade", "croquis-vue", "liste"].forEach(i => $(i).animate(
       [{ transform: `translateX(${dx}px)`, opacity: .35 }, { transform: "none", opacity: 1 }], { duration: 220, easing: "cubic-bezier(.2,.8,.3,1)" })));
   }
   // Onglet du bas : #objets / #escalier ; un endroit ouvert = onglet Maison ; une fiche garde l'onglet en cours
   if (cle === "objets" || cle === "escalier") onglet = cle;
   else if (cle === "dans" || !cle) onglet = "maison";
-  if (cle === "plan") { fermerVoile(); ouvrirPlan(val); }
-  else fermerEditeur();
+  if (cle === "plan") { fermerVoile(); fermerCroquis(); ouvrirPlan(val); }
+  else if (cle === "croquis") { fermerVoile(); fermerEditeur(); ouvrirCroquis(val); }
+  else { fermerEditeur(); fermerCroquis(); }
   afficherAccueil();
   if (cle === "fiche") { if (voileType !== "fiche" || voileId !== val) ouvrirFiche(val); }
   else if (cle === "modifier") { if (voileType !== "form") ouvrirFormulaire(elements.get(val), null); }
-  else if (cle === "ajouter") { if (voileType !== "form") ouvrirFormulaire(null, elements.has(val) ? val : ""); }
+  else if (cle === "ajouter") { if (voileType !== "form") ouvrirFormulaire(null, elements.has(val) ? val : "", typeAjout); typeAjout = ""; }
   else if (cle === "deplacer") { if (voileType !== "deplacer") ouvrirDeplacer(val); }
   else if (cle === "sortir") { if (voileType !== "sortir") ouvrirSortir(val); }
   else if (cle === "endroit") { if (voileType !== "endroit") ouvrirEndroit(val); }
   else if (cle === "verifier") { if (voileType !== "verifier") ouvrirVerifier(val); }
   else if (cle === "modeles") { if (voileType !== "modeles") ouvrirModeles(); }
   else if (cle === "case") { const [ci, ki] = val.split("-").map(Number); if (voileType !== "case") ouvrirCase(ci, ki); }
-  else if (cle !== "plan") fermerVoile();
+  else if (cle !== "plan" && cle !== "croquis") fermerVoile();
 }
 
 // Mode « Modifier le plan » (plein écran, plan.js). Chaque changement est enregistré dans le lieu.
@@ -515,15 +533,23 @@ const genresDe = cols => cols.flatMap(c => c.cases.map(k => k.genre));
 function appliquerModele(cle) {
   const m = meubleFacade();
   if (!m) return;
-  const anciennes = colonnesValides(m).flatMap(c => c.cases.map(k => k.id));
-  if (anciennes.length && !confirm("Remplacer la façade ? Le contenu des cases actuelles reviendra dans le meuble.")) return;
-  // Les anciennes cases disparaissent ; leur contenu revient dans le meuble
-  const sortis = anciennes.flatMap(id => enfants(id)).map(x => ({ ...x, parent: m.id }));
-  const genres = [], nouvelles = [];
+  // v0.9 : les cases déjà là (dessinées ou ajoutées à la main) sont réutilisées dans l'ordre, avec leur nom
+  // et leur contenu ; avant, le modèle créait des doublons (« Tiroir 1 » deux fois). Seul le surplus disparaît.
+  const dessinees = colonnesValides(m).flatMap(c => c.cases.map(k => k.id));
+  const existantes = [...dessinees, ...enfants(m.id).filter(k => k.type === "case" && !dessinees.includes(k.id)).map(k => k.id)];
+  const places = MODELES_FACADE[cle].cols.reduce((n, [, ...cs]) => n + cs.length, 0);
+  const surplus = existantes.slice(places);
+  if (surplus.length && !confirm(`Remplacer la façade ? ${surplus.length} case${surplus.length > 1 ? "s" : ""} en trop : leur contenu reviendra dans le meuble.`)) return;
+  const sortis = surplus.flatMap(id => enfants(id)).map(x => ({ ...x, parent: m.id }));
+  const reprises = existantes.slice(0, places), genres = [], nouvelles = [];
   const cols = MODELES_FACADE[cle].cols.map(([w, ...cases]) => ({
-    w, cases: cases.map(([genre, h]) => { const c = nouvelleCase(m, genre, genres); genres.push(genre); nouvelles.push(c); return { id: c.id, h, genre }; })
+    w, cases: cases.map(([genre, h]) => {
+      const id = reprises.shift() || (() => { const c = nouvelleCase(m, genre, genres); nouvelles.push(c); return c.id; })();
+      genres.push(genre);
+      return { id, h, genre };
+    })
   }));
-  if (anciennes.length) effacer(anciennes);
+  if (surplus.length) effacer(surplus);
   ecrire([{ ...m, facade: { cols } }, ...nouvelles, ...sortis]);
   facadeEdition = m.id;
   retour();
@@ -566,19 +592,126 @@ function supprimerCase(id) {
   afficherToast(`${e.nom} supprimée`, () => ecrire(copies));
 }
 
+// ---------- Croquis : dessin libre au doigt (v0.9) ----------
+// Plein écran : crayon fin / moyen / gros, gomme (efface un trait entier), annuler, tout effacer.
+// Enregistré en quittant (OK ou retour). Un point gardé tous les ~4 / 1000 : le dessin reste léger.
+const SVGNS = "http://www.w3.org/2000/svg";
+const RATIO_CROQUIS = 1;
+function lisser(d) {   // "x,y x,y …" -> courbe douce (milieux reliés en quadratique)
+  const p = d.trim().split(" ").map(s => s.split(",").map(Number));
+  if (p.length < 3) return `M${p[0][0]} ${p[0][1]}L${(p[1] || p[0])[0] + .1} ${(p[1] || p[0])[1]}`;
+  let s = `M${p[0][0]} ${p[0][1]}`;
+  for (let i = 1; i < p.length - 1; i++) s += `Q${p[i][0]} ${p[i][1]} ${(p[i][0] + p[i + 1][0]) / 2} ${(p[i][1] + p[i + 1][1]) / 2}`;
+  const z = p[p.length - 1];
+  return s + `L${z[0]} ${z[1]}`;
+}
+const traitsSVG = traits => traits.map(t => `<path d="${lisser(t.d)}" stroke-width="${t.e}"/>`).join("");
+
+// Vue dans la liste : cadrée sur le dessin lui-même (pas toute la feuille, souvent vide en bas)
+function croquisCadre(c) {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  c.traits.forEach(t => t.d.split(" ").forEach(s => { const [x, y] = s.split(",").map(Number); x0 = Math.min(x0, x - t.e); y0 = Math.min(y0, y - t.e); x1 = Math.max(x1, x + t.e); y1 = Math.max(y1, y + t.e); }));
+  const m = 30, w = Math.max(200, x1 - x0 + 2 * m), h = Math.max(120, y1 - y0 + 2 * m);
+  return `${(x0 + x1) / 2 - w / 2} ${(y0 + y1) / 2 - h / 2} ${w} ${h}`;
+}
+function afficherCroquisVue(cur) {
+  const z = $("croquis-vue");
+  z.hidden = false;
+  z.innerHTML = `<button class="cq-carte" data-croquis-edit="${cur.id}" aria-label="Modifier le croquis"><svg class="cq-vue" viewBox="${croquisCadre(cur.croquis)}" preserveAspectRatio="xMidYMid meet"><g class="cq-traits">${traitsSVG(cur.croquis.traits)}</g></svg></button>`;
+}
+
+let cq = null;   // dessin en cours : { id, ratio, traits, pile (pour Annuler), outil, ep, change, el }
+function ouvrirCroquis(id) {
+  const e = elements.get(id);
+  if (!e) { remplacer(""); return; }
+  if (cq?.id === id) return;
+  fermerCroquis();
+  const ratio = e.croquis?.ratio || RATIO_CROQUIS, H = Math.round(1000 * ratio);
+  const el = document.createElement("div");
+  el.className = "cq";
+  el.innerHTML = `<div class="cq-tete"><h2>${echapper(e.nom)}</h2>
+      <button class="btn-icone" data-cq="annuler" aria-label="Annuler">${icone("undo")}</button>
+      <button class="btn-icone" data-cq="vider" aria-label="Tout effacer">${icone("trash")}</button>
+      <button class="btn plein" data-cq="ok">${icone("check")}OK</button></div>
+    <div class="cq-toile"><svg class="cq-svg" viewBox="0 0 1000 ${H}" preserveAspectRatio="xMidYMid meet">
+      <rect class="cq-fond" width="1000" height="${H}" rx="14"/><g class="cq-traits"></g></svg></div>
+    <div class="cq-bas">${EPAISSEURS.map((ep, i) => `<button data-cq="crayon" data-ep="${ep}" aria-label="Crayon ${["fin", "moyen", "gros"][i]}"><i style="width:${6 + i * 6}px;height:${6 + i * 6}px"></i></button>`).join("")}
+      <button data-cq="gomme" aria-label="Gomme">${icone("eraser")}</button></div>`;
+  document.body.appendChild(el);
+  cq = { id, ratio, traits: (e.croquis?.traits || []).map(t => ({ ...t })), pile: [], outil: "crayon", ep: EPAISSEURS[0], change: false, el };
+  const svg = el.querySelector(".cq-svg"), g = el.querySelector(".cq-traits");
+  const redessiner = () => { g.innerHTML = traitsSVG(cq.traits); };
+  const majOutils = () => el.querySelectorAll(".cq-bas button").forEach(b =>
+    b.setAttribute("aria-pressed", b.dataset.cq === cq.outil && (b.dataset.cq === "gomme" || +b.dataset.ep === cq.ep)));
+  const memoriser = () => { cq.pile.push(cq.traits.map(t => ({ ...t }))); if (cq.pile.length > 60) cq.pile.shift(); cq.change = true; };
+  redessiner(); majOutils();
+  // Doigt -> repère du dessin (getScreenCTM tient compte du cadrage « meet »)
+  const pt = ev => { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; const q = p.matrixTransform(svg.getScreenCTM().inverse()); return [Math.round(Math.min(1000, Math.max(0, q.x))), Math.round(Math.min(H, Math.max(0, q.y)))]; };
+  const gommer = ([x, y]) => {
+    const avant = cq.traits.length;
+    cq.traits = cq.traits.filter(t => !t.d.split(" ").some(s => { const [a, b] = s.split(",").map(Number); return Math.hypot(a - x, b - y) < 22 + t.e / 2; }));
+    if (cq.traits.length !== avant) { redessiner(); vibrer("tic"); }
+  };
+  let trace = null;
+  svg.addEventListener("pointerdown", ev => {
+    if (!ev.isPrimary) return;   // un 2e doigt ne dessine pas
+    ev.preventDefault();
+    try { svg.setPointerCapture(ev.pointerId); } catch (x) { /* doigt déjà levé */ }
+    memoriser();
+    const p = pt(ev);
+    if (cq.outil === "gomme") { trace = { gomme: true }; gommer(p); return; }
+    const chemin = document.createElementNS(SVGNS, "path");
+    chemin.setAttribute("stroke-width", cq.ep);
+    g.appendChild(chemin);
+    trace = { pts: [p], chemin };
+    chemin.setAttribute("d", lisser(p.join(",")));
+  });
+  svg.addEventListener("pointermove", ev => {
+    if (!trace || !ev.isPrimary) return;
+    const p = pt(ev);
+    if (trace.gomme) { gommer(p); return; }
+    const der = trace.pts[trace.pts.length - 1];
+    if (Math.hypot(p[0] - der[0], p[1] - der[1]) < 4) return;
+    trace.pts.push(p);
+    trace.chemin.setAttribute("d", lisser(trace.pts.map(q => q.join(",")).join(" ")));
+  });
+  const lever = ev => {
+    if (!trace || !ev.isPrimary) return;
+    if (!trace.gomme) cq.traits.push({ e: cq.ep, d: trace.pts.map(q => q.join(",")).join(" ") });
+    trace = null;
+  };
+  svg.addEventListener("pointerup", lever);
+  svg.addEventListener("pointercancel", lever);
+  el.addEventListener("click", ev => {
+    const b = ev.target.closest("[data-cq]");
+    if (!b) return;
+    const a = b.dataset.cq;
+    if (a === "ok") retour();
+    else if (a === "annuler") { if (cq.pile.length) { cq.traits = cq.pile.pop(); cq.change = true; redessiner(); vibrer("tic"); } }
+    else if (a === "vider") { if (cq.traits.length) { memoriser(); cq.traits = []; redessiner(); vibrer("depot"); } }
+    else if (a === "gomme") { cq.outil = "gomme"; majOutils(); }
+    else if (a === "crayon") { cq.outil = "crayon"; cq.ep = +b.dataset.ep; majOutils(); }
+  });
+}
+// Fermer = enregistrer (s'il y a eu un changement). Un dessin vide retire le croquis.
+function fermerCroquis() {
+  if (!cq) return;
+  const { id, ratio, traits, change, el } = cq;
+  cq = null;
+  el.remove();
+  const e = elements.get(id);
+  if (e && change) { ecrire([{ ...e, croquis: normaliserCroquis({ ratio, traits }) }]); vibrer("succes"); }
+}
+
 // Plan au-dessus de la liste : celui du lieu (élément tout en haut), recentré sur la pièce reliée
 const lieuPrincipal = () => [...elements.values()].find(e => e.principal && !e.archive && !e.parent && e.type === "lieu");
 // accueil : le plan du lieu principal ne se replie pas (c'est le chemin vers les pièces)
 function afficherPlan(cur, accueil) {
   const zone = $("plan");
   const lieu = cur ? (ancetres(cur)[0] || cur) : null;
-  if (!lieu || (planVide(lieu.plan) && cur.id !== lieu.id)) { zone.hidden = true; return; }
+  // Pas de plan dessiné : rien (« Dessiner le plan » est dans le menu ⋯ du lieu, et sur l'accueil)
+  if (!lieu || planVide(lieu.plan)) { zone.hidden = true; return; }
   zone.hidden = false;
-  if (planVide(lieu.plan)) {
-    zone.className = "plan-zone vide";
-    zone.innerHTML = `<button class="plan-nouveau" data-plan-edit="${lieu.id}">${icone("pencil")}Dessiner le plan</button>`;
-    return;
-  }
   zone.className = "plan-zone";
   if (reglages.planReplie && !accueil) {
     zone.innerHTML = `<button class="plan-replie" data-action="plan-replier"><span class="h4">Plan</span>${icone("chevron-down")}</button>`;
@@ -604,6 +737,9 @@ function rafraichir() {
 }
 
 // ---------- 5. Affichage ----------
+// v0.9 : accueil = lieu principal (plan + pièces en puces) + autres lieux en tuiles + récents ;
+// dans un endroit = en-tête (← nom, chemin, loupe, ⋯), visuel (croquis / façade / plan), contenants
+// en tuiles (aperçu du contenu), objets en lignes. Le plan n'est montré que dans un lieu ou une pièce.
 
 const vignette = e => e.photo
   ? `<img class="vign" src="${e.photo}" alt="">`
@@ -614,13 +750,24 @@ const pastillesHTML = e => (e.etat ? `<span class="pastille p-${e.etat}">${ETATS
   + (e.mobile ? `<span class="pastille p-mobile">Mobile</span>` : "");
 const qteHTML = e => e.quantite != null ? `<span class="qte">×${e.quantite}</span>` : "";
 // avecChemin : résultat de recherche, l'emplacement complet est écrit en entier (sur 2 lignes s'il le faut).
-// niv : « Tout montrer », ligne décalée selon la profondeur, sans sous-titre (le contenu est affiché dessous).
+// niv : « Tout montrer », ligne décalée selon la profondeur.
 function ligneHTML(e, avecChemin, niv) {
-  const kids = enfants(e.id), cont = estContenant(e);
-  const sous = niv != null ? "" : avecChemin ? (cheminTexte(e) || (e.mobile ? "" : "Tout en haut")) : kids.map(k => k.nom).join(", ");
+  const cont = estContenant(e);
+  const sous = avecChemin ? (cheminTexte(e) || (e.mobile ? "" : "Tout en haut")) : niv != null ? "" : (e.sertA || e.note.split("\n")[0]);
   return `<div class="ligne${cont ? " contenant" : ""}${e.quantite === 0 ? " epuise" : ""}${niv ? " arbre" : ""}" data-id="${e.id}"${niv ? ` style="--niv:${niv}"` : ""}>${vignette(e)}
     <div class="l-txt"><span class="l-nom"><span class="l-n">${echapper(e.nom)}</span>${qteHTML(e)}${pastillesHTML(e)}</span>${sous ? `<span class="l-sous${avecChemin ? " chemin" : ""}">${avecChemin ? icone("map-pin") : ""}${echapper(sous)}</span>` : ""}</div>
     ${cont && !avecChemin ? icone("chevron-right") : ""}</div>`;
+}
+// Tuile d'un contenant : nom, « sert à », aperçu de ce qu'il y a dedans
+function tuileHTML(e) {
+  const kids = enfants(e.id);
+  const apercu = kids.slice(0, 4).map(k => k.nom).join(", ") + (kids.length > 4 ? ` +${kids.length - 4}` : "");
+  return `<div class="tuile${e.couleur ? " coul-" + e.couleur : ""}" data-id="${e.id}">
+    <div class="t-haut">${vignette(e)}<b class="t-nom">${echapper(e.nom)}${qteHTML(e)}</b></div>
+    ${e.etat || e.mobile ? `<span class="t-pastilles">${pastillesHTML(e)}</span>` : ""}
+    ${e.sertA ? `<span class="t-sert">${echapper(e.sertA)}</span>` : ""}
+    <span class="t-apercu${kids.length ? "" : " vide-t"}">${kids.length ? echapper(apercu) : "Vide"}</span>
+  </div>`;
 }
 
 // Puces-filtres sous la recherche (seulement s'il y a quelque chose à montrer)
@@ -635,40 +782,32 @@ function afficherFiltres(visible) {
 }
 
 let aSurligner = "";
-let toutMontrer = false;   // « Tout montrer » : reste actif d'un contenant à l'autre jusqu'à « Replier »
+let toutMontrer = false;    // « Tout montrer » : reste actif d'un contenant à l'autre jusqu'à « Replier »
+let rechercheIci = false;   // dans un endroit, la recherche est repliée (loupe en haut) et ne cherche que dedans
 
-// ---------- Ajout rapide (barre du bas) ----------
+// ---------- Ajout rapide (barre du bas, dans un endroit) ----------
 // Pendant le rangement : taper un nom, Entrée, c'est rangé ici ; le clavier reste ouvert pour le suivant.
 // Le type est deviné d'après l'endroit (pièce dans un lieu, meuble dans une pièce, objet ailleurs) et se change à gauche.
 const ar = { dans: null, photo: "" };
 function majAjoutRapide(tete) {
   $("ajout-rapide").hidden = false;
-  // Accueil : pas de saisie directe, un bouton qui ouvre la fenêtre d'ajout (choix du type d'abord)
-  $("ajout-rapide").classList.toggle("accueil", !tete);
-  if (!tete) { ar.dans = null; return; }
-  const id = tete ? tete.id : "";
-  if (ar.dans !== id) {   // nouvel endroit : type deviné à nouveau
-    ar.dans = id;
+  if (ar.dans !== tete.id) {   // nouvel endroit : type deviné à nouveau
+    ar.dans = tete.id;
     $("ar-type").innerHTML = ORDRE_TYPES.map(t => `<option value="${t}">${TYPES[t].nom}</option>`).join("");
-    $("ar-type").value = TYPE_PROPOSE[tete ? tete.type : ""];
+    $("ar-type").value = TYPE_PROPOSE[tete.type];
   }
   majBarreAjout();
 }
 function majBarreAjout() {
-  const tete = elements.get(ar.dans), type = $("ar-type").value;
-  $("ar-nom").placeholder = type === "lieu" && !dansId ? "Ajouter un lieu"
-    : tete ? `Ajouter dans ${tete.nom}` : "Ajouter";
+  const tete = elements.get(ar.dans);
+  $("ar-nom").placeholder = tete ? `Ajouter dans ${tete.nom}` : "Ajouter";
   $("ar-photo").innerHTML = ar.photo ? `<img src="${ar.photo}" alt="">` : icone("camera");
   $("ar-ok").hidden = !$("ar-nom").value.trim();
 }
 function ajouterRapide() {
   const nom = $("ar-nom").value.trim();
-  if (!nom) return;
-  const type = $("ar-type").value;
-  // Un lieu tapé à l'accueil va tout en haut (pas dans le lieu principal)
-  const parent = type === "lieu" && !dansId ? "" : ar.dans || "";
-  const e = normaliser(nouvelId(), { nom, type, parent, photo: ar.photo, historique: [], cree: Date.now(),
-    etat: !parent && type === "objet" ? "aranger" : "" });
+  if (!nom || !elements.has(ar.dans)) return;
+  const e = normaliser(nouvelId(), { nom, type: $("ar-type").value, parent: ar.dans, photo: ar.photo, historique: [], cree: Date.now() });
   aSurligner = e.id;
   ecrire([e]);
   $("ar-nom").value = ""; ar.photo = "";
@@ -677,58 +816,54 @@ function ajouterRapide() {
   afficherToast(`Ajouté : ${nom}`, () => effacer([e.id]));
 }
 
+// En-tête : accueil (logo), « Tout » (← + mode), ou dans un endroit (← nom + chemin, loupe, ⋯)
+function afficherTete(cur) {
+  let h;
+  if (onglet !== "maison") {
+    h = `<button class="btn-icone" data-action="remonter" aria-label="Retour">${icone("arrow-left")}</button><b class="t-seul">Tout</b>
+      <div class="seg">${[["objets", "Objets"], ["escalier", "Escalier"]].map(([k, n]) => `<button data-onglet="${k}" aria-pressed="${k === onglet}">${n}</button>`).join("")}</div>`;
+  } else if (cur) {
+    const anc = ancetres(cur);
+    h = `<button class="btn-icone" data-action="remonter" aria-label="Remonter">${icone("arrow-left")}</button>
+      <div class="t-titre"><b data-fiche="${cur.id}">${echapper(cur.nom)}</b>
+        <span class="t-fil">${anc.length ? anc.map(a => `<button class="fil-bout" data-dans="${a.id}">${echapper(a.nom)}</button>`).join(`<span class="sep">›</span>`)
+          : `<button class="fil-bout" data-dans="">${icone("home")}Accueil</button>`}</span></div>
+      <button class="btn-icone" data-action="chercher-ici" aria-label="Chercher ici" aria-pressed="${rechercheIci}">${icone("search")}</button>
+      <button class="btn-icone" data-fiche="${cur.id}" aria-label="Fiche">${icone("dots")}</button>`;
+  } else {
+    h = `<h1 class="logo"><img src="icones/icone.svg" alt="">Inventaire</h1>
+      <button class="btn-icone" id="btn-vues" aria-label="Tout voir">${icone("escalier")}</button>
+      <button class="btn-icone" data-aller="reglages" aria-label="Réglages">${icone("settings")}</button>`;
+  }
+  $("tete").innerHTML = h;
+  $("tete").className = "tete" + (cur && onglet === "maison" ? " dans" : "");
+  const fil = $("tete").querySelector(".t-fil");
+  if (fil) fil.scrollLeft = fil.scrollWidth;
+}
+
 function afficherAccueil() {
   const q = $("recherche").value.trim();
+  const cur = elements.get(dansId) || null;
   $("effacer-recherche").hidden = !q;
-  document.querySelectorAll("[data-onglet]").forEach(b => b.setAttribute("aria-current", b.dataset.onglet === onglet ? "page" : "false"));
-  // Onglets Objets et Escalier (la recherche reste générale dans l'escalier)
+  afficherTete(cur);
+  // Le plan d'accueil a pu être posé dans la carte du lieu principal : on le remet à sa place avant de redessiner
+  $("facade").before($("plan"));
+  ["plan", "facade", "croquis-vue", "fab", "ajout-rapide"].forEach(i => { $(i).hidden = true; });
+  const ici = cur && onglet === "maison";
+  $("zone-recherche").hidden = ici && !rechercheIci && !q;
+  $("recherche").placeholder = ici ? `Chercher dans ${cur.nom}` : "Où est… ?";
+  // Section « Tout » : Objets ou Escalier (avec une recherche, l'escalier laisse la place aux résultats)
   const autre = onglet === "objets" || (onglet === "escalier" && !q);
   $("vue-onglet").hidden = $("onglet-outils").hidden = !autre;
   $("liste").hidden = autre;
-  if (autre || q || filtre) $("ajout-rapide").hidden = true;
   if (autre) {
-    ["fil", "courant", "plan", "facade", "filtres"].forEach(i => { $(i).hidden = true; });
+    $("filtres").hidden = true;
     if (onglet === "objets") afficherObjets(q); else afficherEscalier();
-    // Titre « Tout » avec flèche ← et le choix du mode
-    $("onglet-outils").insertAdjacentHTML("afterbegin", `<div class="vue-titre"><button class="btn-icone" data-action="remonter" aria-label="Retour">${icone("arrow-left")}</button><b>Tout</b>
-      <div class="seg">${[["objets", "Objets"], ["escalier", "Escalier"]].map(([k, n]) => `<button data-onglet="${k}" aria-pressed="${k === onglet}">${n}</button>`).join("")}</div></div>`);
     return;
   }
-  const cur0 = elements.get(dansId);
-  afficherFiltres(!cur0 || !!filtre);
-  if (q || filtre) { $("plan").hidden = $("facade").hidden = true; afficherResultats(q); return; }
-  const cur = cur0;
-  // Accueil : le lieu principal (choisi dans Réglages) montre seulement son plan (toucher une pièce l'ouvre),
-  // puis la liste des autres lieux. Sans lieu principal : la liste de tous les lieux.
-  const principal = cur ? null : lieuPrincipal();
-  // Dans un meuble (ou une de ses cases) : sa façade à la place du plan
-  const fac = trouverFacade(cur);
-  $("facade").hidden = !fac;
-  if (fac) { $("plan").hidden = true; afficherFacade(fac); } else afficherPlan(cur || principal, !cur);
-  const fil = cur ? [...ancetres(cur), cur] : [];
-  $("fil").hidden = !cur;
-  $("fil").innerHTML = `<button class="fil-bout" data-dans="">${icone("home")}Tout</button>`
-    + fil.map(a => `<span class="sep">›</span><button class="fil-bout" data-dans="${a.id}">${echapper(a.nom)}</button>`).join("");
-  $("fil").scrollLeft = $("fil").scrollWidth;
-  const tete = cur || principal;
-  $("courant").hidden = !tete;
-  if (tete) {
-    const infos = [TYPES[tete.type].nom, ...tete.tags].join(" · ");
-    $("courant").innerHTML = `${cur ? `<button class="btn-icone remonter" data-action="remonter" aria-label="Remonter">${icone("arrow-left")}</button>` : ""}${vignette(tete)}<div class="c-txt"><b>${echapper(tete.nom)}${tete.principal ? ` ${icone("star")}` : ""}</b><span>${echapper(infos)}${tete.note ? " · " + echapper(tete.note) : ""}</span></div>
-      <button class="btn-icone" data-fiche="${tete.id}" aria-label="Fiche">${icone("dots")}</button>`;
-  }
-  // Lâcher un objet glissé sur la liste (pas sur une ligne) = le ranger ici
-  $("liste").dataset.depot = cur ? cur.id : "";
-  const liste = principal ? [] : enfants(cur ? cur.id : "");
-  const autres = principal ? enfants("").filter(e => e.id !== principal.id) : [];
-  // « Tout montrer » : seulement s'il y a des boîtes (ou meubles…) qui contiennent quelque chose
-  const aDeplier = cur && liste.some(e => enfants(e.id).length);
-  const arbre = (id, niv) => enfants(id).flatMap(e => [ligneHTML(e, false, niv), ...arbre(e.id, niv + 1)]);
-  $("liste").innerHTML = (aDeplier ? `<button class="plus-details tout-montrer" data-action="tout-montrer" aria-expanded="${toutMontrer}"><span><span>${toutMontrer ? "Replier" : "Tout montrer"}</span>${icone("chevron-down")}</span></button>` : "")
-    + (liste.length ? (aDeplier && toutMontrer ? arbre(cur.id, 0).join("") : liste.map(e => ligneHTML(e, false)).join(""))
-      : principal ? "" : `<div class="vide">${cur ? "Vide" : "Rien pour l'instant"}</div>`)
-    + (autres.length ? `<div class="groupe-titre h4">Autres lieux</div>` + autres.map(e => ligneHTML(e, false)).join("") : "");
-  majAjoutRapide(cur);
+  afficherFiltres(!cur || !!filtre);
+  if (q || filtre) { afficherResultats(q, ici ? cur : null); return; }
+  if (cur) afficherDans(cur); else afficherMaison();
   if (aSurligner) {
     const l = $("liste").querySelector(`[data-id="${aSurligner}"]`);
     if (l) { l.classList.add("eclair"); l.scrollIntoView({ block: "center" }); }
@@ -736,16 +871,65 @@ function afficherAccueil() {
   }
 }
 
+// Accueil : lieu principal (plan, pièces), autres lieux, objets rangés récemment
+function afficherMaison() {
+  const principal = lieuPrincipal(), lieux = enfants("").filter(estContenant);
+  $("fab").hidden = false;
+  $("liste").dataset.depot = "";
+  let html = "";
+  if (!lieux.length) html += `<div class="bienvenue"><img src="icones/icone.svg" alt=""><button class="btn plein" data-ajout-type="lieu">${icone("plus")}Ajouter un lieu</button></div>`;
+  const avecPlan = principal && !planVide(principal.plan);
+  if (principal) {
+    const pieces = enfants(principal.id);
+    html += `<section class="carte-lieu">
+      <button class="cl-tete" data-dans="${principal.id}">${vignette(principal)}<span class="cl-nom"><b>${echapper(principal.nom)}</b>${principal.sertA ? `<span>${echapper(principal.sertA)}</span>` : ""}</span>${icone("chevron-right")}</button>
+      ${avecPlan ? `<div class="plan-hote"></div>` : `<button class="plan-nouveau" data-plan-edit="${principal.id}">${icone("pencil")}Dessiner le plan</button>`}
+      ${pieces.length ? (avecPlan
+        ? `<div class="puces-pieces">${pieces.map(p => `<button class="puce-piece" data-dans="${p.id}">${icone(TYPES[p.type].ic)}${echapper(p.nom)}</button>`).join("")}</div>`
+        : `<div class="tuiles">${pieces.map(tuileHTML).join("")}</div>`) : ""}
+    </section>`;
+  }
+  const autres = lieux.filter(e => e !== principal);
+  if (autres.length) html += (principal ? `<div class="groupe-titre h4">Autres lieux</div>` : "") + `<div class="tuiles">${autres.map(tuileHTML).join("")}</div>`;
+  const recents = [...elements.values()].filter(e => !e.archive && e.type === "objet" && !enfants(e.id).length)
+    .sort((a, b) => dateActivite(b) - dateActivite(a)).slice(0, 5);
+  if (recents.length) html += `<div class="groupe-titre h4">Récents</div>` + recents.map(e => ligneHTML(e, true)).join("");
+  $("liste").innerHTML = html;
+  if (avecPlan) { $("liste").querySelector(".plan-hote").appendChild($("plan")); afficherPlan(principal, true); }
+}
+
+// Dans un endroit : son visuel puis son contenu
+function afficherDans(cur) {
+  $("liste").dataset.depot = cur.id;
+  const fac = trouverFacade(cur);
+  if (cur.croquis) afficherCroquisVue(cur);
+  else if (fac && (colonnesValides(fac.meuble).length || facadeEdition === fac.meuble.id)) { $("facade").hidden = false; afficherFacade(fac); }
+  else if (cur.type === "lieu" || cur.type === "piece") afficherPlan(cur, false);
+  const kids = enfants(cur.id), conts = kids.filter(estContenant), objs = kids.filter(e => !estContenant(e));
+  const aDeplier = conts.some(e => enfants(e.id).length);
+  const arbre = (id, niv) => enfants(id).flatMap(e => [ligneHTML(e, false, niv), ...arbre(e.id, niv + 1)]);
+  let html = cur.sertA ? `<p class="sert">${echapper(cur.sertA)}</p>` : "";
+  if (aDeplier) html += `<button class="plus-details tout-montrer" data-action="tout-montrer" aria-expanded="${toutMontrer}"><span><span>${toutMontrer ? "Replier" : "Tout montrer"}</span>${icone("chevron-down")}</span></button>`;
+  if (!kids.length) html += `<div class="vide">Vide</div>`;
+  else if (aDeplier && toutMontrer) html += `<div class="objets">${arbre(cur.id, 0).join("")}</div>`;
+  else {
+    if (conts.length) html += `<div class="tuiles">${conts.map(tuileHTML).join("")}</div>`;
+    if (objs.length) html += (conts.length ? `<div class="groupe-titre h4">Objets</div>` : "") + `<div class="objets">${objs.map(e => ligneHTML(e)).join("")}</div>`;
+  }
+  $("liste").innerHTML = html;
+  majAjoutRapide(cur);
+}
+
 // ---------- Onglet Objets : tous les objets, sans les contenants ----------
 let onglet = "maison";
 const TRIS = { piece: "Pièce", az: "A→Z", recents: "Récents", tags: "Tags" };
 const dateActivite = e => Math.max(e.cree || 0, e.historique.at(-1)?.le || 0);   // ajout ou dernier déplacement
+const texteCherche = e => simplifier([e.nom, e.sertA, ...e.tags, e.note, cheminTexte(e)].join(" "));
 function afficherObjets(q) {
   const tri = TRIS[reglages.triObjets] ? reglages.triObjets : "piece";
   $("onglet-outils").innerHTML = `<div class="seg seg-large">${Object.entries(TRIS).map(([k, n]) => `<button data-tri="${k}" aria-pressed="${k === tri}">${n}</button>`).join("")}</div>`;
   const mots = simplifier(q).split(/\s+/).filter(Boolean);
-  const l = [...elements.values()].filter(e => !e.archive && e.type === "objet"
-    && mots.every(m => simplifier([e.nom, ...e.tags, e.note, cheminTexte(e)].join(" ")).includes(m)));
+  const l = [...elements.values()].filter(e => !e.archive && e.type === "objet" && mots.every(m => texteCherche(e).includes(m)));
   let groupes;
   if (tri === "az") groupes = [["", l.sort(triNom)]];
   else if (tri === "recents") groupes = [["", l.sort((a, b) => dateActivite(b) - dateActivite(a))]];
@@ -797,22 +981,23 @@ function afficherEscalier() {
   $("vue-onglet").innerHTML = html || `<p class="vide">Rien à ce niveau</p>`;
 }
 
-// Recherche : chaque mot doit se trouver dans le nom, les tags, la note ou l'emplacement.
-// « #tag » = seulement ce tag.
-function afficherResultats(q) {
-  $("fil").hidden = true; $("courant").hidden = true;
+// Recherche : chaque mot doit se trouver dans le nom, « sert à », les tags, la note ou l'emplacement.
+// « #tag » = seulement ce tag. dans = ne chercher que dans cet endroit.
+function afficherResultats(q, dans) {
   const tag = q.startsWith("#") ? simplifier(q.slice(1)) : "";
   const mots = simplifier(q).split(/\s+/).filter(Boolean);
+  const zone = dans ? new Set(descendants(dans.id)) : null;
   const res = [...elements.values()].filter(e => {
-    if (e.archive) return false;
+    if (e.archive || (zone && !zone.has(e.id))) return false;
     if (filtre && !FILTRES[filtre][1](e)) return false;
     if (!q) return true;
     if (tag) return e.tags.some(t => simplifier(t) === tag);
-    const texte = simplifier([e.nom, ...e.tags, e.note, cheminTexte(e)].join(" "));
+    const texte = texteCherche(e);
     return mots.every(m => texte.includes(m));
   });
   const debut = e => simplifier(e.nom).startsWith(mots[0] || "") ? 0 : 1;
   res.sort((a, b) => debut(a) - debut(b) || triNom(a, b));
+  $("liste").dataset.depot = "";
   $("liste").innerHTML = res.length ? res.slice(0, 300).map(e => ligneHTML(e, true)).join("") : `<p class="vide">Rien trouvé</p>`;
 }
 
@@ -823,6 +1008,9 @@ function ouvrirFiche(id) {
   const e = elements.get(id);
   if (!e) { fermerVoile(); return; }
   const kids = enfants(id), anc = ancetres(e), cont = estContenant(e);
+  // Visuels en option (menu ⋯) : rien ne pousse à les créer, on les retire en un geste
+  const lieuTop = e.type === "lieu" && !e.parent;
+  const fac = e.type === "meuble" ? (e.facade ? "facade-retirer" : "facade-ajout") : "";
   ouvrirVoile(`
     ${e.photo ? `<img class="f-photo" src="${e.photo}" alt="">` : ""}
     <div class="f-tete">${e.photo ? "" : vignette(e)}
@@ -831,6 +1019,10 @@ function ouvrirFiche(id) {
         <div class="menu" hidden>
           <button data-action="modifier">${icone("pencil")}Modifier</button>
           ${kids.length ? `<button data-action="verifier">${icone("check")}Vérifier le contenu</button>` : ""}
+          ${lieuTop ? `<button data-action="plan-dessiner">${icone("polygon")}${planVide(e.plan) ? "Dessiner le plan" : "Modifier le plan"}</button>` : ""}
+          ${fac ? `<button data-action="${fac}">${icone("case")}${e.facade ? "Retirer la vue de face" : "Vue de face"}</button>` : ""}
+          ${cont ? `<button data-action="croquis">${icone("brush")}${e.croquis ? "Modifier le croquis" : "Croquis"}</button>` : ""}
+          ${e.croquis ? `<button data-action="croquis-retirer">${icone("eraser")}Retirer le croquis</button>` : ""}
           <button data-action="sortir" class="danger">${icone("archive")}Sortir de l'inventaire</button>
         </div></div>
       <button class="btn-icone" data-action="fermer" aria-label="Fermer">${icone("x")}</button>
@@ -841,9 +1033,10 @@ function ouvrirFiche(id) {
     ${e.quantite != null ? `<div class="f-qte${e.quantite === 0 ? " epuise" : ""}"><span class="h4">Quantité</span>
       <button class="btn-icone petit" data-action="qte-moins" aria-label="Moins">${icone("minus")}</button><b class="${sensQte ? "roule-" + sensQte : ""}">${e.quantite}</b>
       <button class="btn-icone petit" data-action="qte-plus" aria-label="Plus">${icone("plus")}</button>${e.quantite === 0 ? `<span class="f-type">épuisé</span>` : ""}</div>` : ""}
+    ${e.sertA ? `<p class="f-sert">${echapper(e.sertA)}</p>` : ""}
     ${e.note ? `<p class="f-note">${echapper(e.note)}</p>` : ""}
     ${e.tags.length ? `<div class="f-tags">${e.tags.map(t => `<button class="puce" data-tag="${echapper(t)}">${echapper(t)}</button>`).join("")}</div>` : ""}
-    ${kids.length ? `<div class="f-contenu"><span class="h4">Contient</span> ${echapper(kids.map(k => k.nom).join(", "))}</div>` : ""}
+    ${kids.length ? `<div class="f-contenu"><span class="h4">Contient</span><div class="f-kids">${kids.slice(0, 30).map(k => `<button class="puce-k" data-ouvrir-k="${k.id}">${icone(TYPES[k.type].ic)}${echapper(k.nom)}</button>`).join("")}${kids.length > 30 ? `<span class="f-type">+${kids.length - 30}</span>` : ""}</div></div>` : ""}
     <div class="f-actions">
       ${e.etat === "introuvable" ? `<button class="btn plein" data-action="retrouve">${icone("check")}Retrouvé</button>` : ""}
       <button class="btn${e.etat === "introuvable" ? "" : " plein"}" data-action="deplacer">${icone("transfer")}${e.etat === "aranger" || (!e.parent && e.type === "objet") ? "Ranger" : "Déplacer"}</button>
@@ -889,6 +1082,9 @@ function tousLesTags() {
 // une pièce, un meuble, une boîte… vont dans le lieu principal.
 const parentAccueil = type => type === "lieu" || type === "objet" ? "" : lieuPrincipal()?.id || "";
 const ouTexte = () => { const p = elements.get(form.parent); return p ? echapper(cheminComplet(p)) : form.type === "objet" ? "À ranger" : "Tout en haut"; };
+// « Sert à » : pour les contenants (un objet seul n'en a pas besoin)
+const sertVisible = (type, e) => type !== "objet" || !!(e && enfants(e.id).length);
+let typeAjout = "";   // type imposé au prochain « ajouter= » (bouton « Ajouter un lieu »)
 function ouvrirFormulaire(e, parent, typeImpose) {
   if (e === undefined) { fermerVoile(); return; }   // #modifier= d'un élément disparu
   const neuf = !e;
@@ -909,6 +1105,7 @@ function ouvrirFormulaire(e, parent, typeImpose) {
     ${form.accueil ? types : ""}
     <div class="f-ou">${icone("map-pin")}<span>${ouTexte()}</span></div>
     <input id="f-nom" class="champ" placeholder="Nom" maxlength="80" value="${echapper(e?.nom || "")}" enterkeyhint="done">
+    <input id="f-sert" class="champ" placeholder="Sert à…" maxlength="120" value="${echapper(e?.sertA || "")}"${sertVisible(form.type, e) ? "" : " hidden"}>
     <div class="photo-zone" id="f-photo"></div>
     ${plusDetailsHTML(ouvert)}
     <div class="f-plus"${ouvert ? "" : " hidden"}>
@@ -969,7 +1166,7 @@ function enregistrerFormulaire(autre) {
   if (!form.id && !base.parent && form.type === "objet" && !form.mobile && !etat) etat = "aranger";
   const q = $("f-qte").value.trim();
   const achat = normaliserAchat({ date: $("f-date").value, garantie: $("f-garantie").value, prix: $("f-prix").value.replace(",", ".").trim() || null, facture: form.facture });
-  ecrire([normaliser(base.id, { ...base, nom, type: form.type, note: $("f-note").value.trim(), tags, photo: form.photo,
+  ecrire([normaliser(base.id, { ...base, nom, type: form.type, note: $("f-note").value.trim(), sertA: $("f-sert").hidden ? "" : $("f-sert").value, tags, photo: form.photo,
     etat, mobile: form.mobile, quantite: q === "" ? null : q, achat, couleur: form.couleur })]);
   vibrer("succes"); feterCoche();
   if (autre) {   // saisie à la chaîne : même endroit, même type
@@ -1289,6 +1486,16 @@ document.addEventListener("click", ev => {
       else if (a === "facture-photo") $("f-fichier-facture").click();
       else if (a === "retirer-facture") { form.facture = ""; majFactureForm(); }
       else if (a === "deplacer") remplacer("deplacer=" + voileId);
+      else if (a === "plan-dessiner") remplacer("plan=" + voileId);
+      else if (a === "facade-ajout") { const id = voileId; fermerVoile(); naviguer("dans=" + id); naviguer("modeles"); }
+      else if (a === "facade-retirer") {   // les cases restent (de vrais éléments) : seul le dessin part
+        const e = elements.get(voileId);
+        facadeEdition = "";
+        ecrire([{ ...e, facade: null }]);
+        afficherToast("Vue de face retirée", () => ecrire([e]));
+      }
+      else if (a === "croquis") remplacer("croquis=" + voileId);
+      else if (a === "croquis-retirer") { const e = elements.get(voileId); ecrire([{ ...e, croquis: null }]); afficherToast("Croquis retiré", () => ecrire([e])); }
       else if (a === "ouvrir") {
         const e = elements.get(voileId);
         if (estContenant(e)) remplacer("dans=" + e.id);
@@ -1337,12 +1544,18 @@ document.addEventListener("click", ev => {
       ouvrirCase(ci, ki);
       return;
     }
+    if ((b = el("[data-ouvrir-k]"))) {   // une puce « Contient » de la fiche
+      const k = elements.get(b.dataset.ouvrirK);
+      if (k) { $("recherche").value = ""; remplacer(estContenant(k) ? "dans=" + k.id : "fiche=" + k.id); }
+      return;
+    }
     if ((b = el("[data-vers]"))) { $("recherche").value = ""; remplacer("dans=" + b.dataset.vers); return; }
     if ((b = el("[data-tag]"))) { $("recherche").value = "#" + b.dataset.tag; remplacer(""); return; }
     if ((b = el("[data-type]"))) {
       form.type = b.dataset.type;
       $("voile").querySelectorAll("[data-type]").forEach(x => x.setAttribute("aria-pressed", x === b));
       if (form.accueil) { form.parent = parentAccueil(form.type); $("voile").querySelector(".f-ou span").innerHTML = ouTexte(); }
+      $("f-sert").hidden = !sertVisible(form.type, elements.get(form.id));
       return;
     }
     if ((b = el("[data-sugg]"))) {
@@ -1364,6 +1577,15 @@ document.addEventListener("click", ev => {
     window.scrollTo(0, 0);
     return;
   }
+  if (el("[data-action='chercher-ici']")) {
+    rechercheIci = !rechercheIci;
+    if (!rechercheIci) $("recherche").value = "";
+    afficherAccueil();
+    if (rechercheIci) $("recherche").focus();
+    return;
+  }
+  if ((b = el("[data-ajout-type]"))) { typeAjout = b.dataset.ajoutType; aller("ajouter="); return; }
+  if ((b = el("[data-croquis-edit]"))) { aller("croquis=" + b.dataset.croquisEdit); return; }
   if (el("[data-action='remonter']")) { retour(); return; }   // flèche ← : remonter d'un cran
   if (el("[data-action='nord']")) {   // boussole : le plan revient doucement au nord
     const svg = $("plan").querySelector(".plan-vue"), lieu = $("plan").dataset.lieu, r0 = Number(svg?.dataset.rot) || 0;
@@ -1416,8 +1638,8 @@ document.addEventListener("click", ev => {
   }
   if (el("[data-action='tout-montrer']")) { toutMontrer = !toutMontrer; vibrer("tic"); afficherAccueil(); return; }
   if (t.closest("#ar-photo")) { $("ar-fichier").click(); return; }
-  if (el("[data-action='ajouter-popup']")) { aller("ajouter="); return; }
-  if ((b = el(".ligne"))) {
+  if (el("[data-action='ajouter-popup']")) { typeAjout = "objet"; aller("ajouter="); return; }
+  if ((b = el(".ligne, .tuile"))) {
     const e = elements.get(b.dataset.id);
     if (!e) return;
     const enRecherche = !!$("recherche").value.trim();
@@ -1488,7 +1710,7 @@ function brancherGlisser(zone) {
   // --- Doigt ---
   zone.addEventListener("touchstart", ev => {
     if (ev.touches.length !== 1 || glisse) return;
-    const ligne = ev.target.closest(".ligne");
+    const ligne = ev.target.closest(".ligne, .tuile");
     if (!ligne || ev.target.closest("[data-plier]")) return;
     if (zone === $("liste") && $("recherche").value.trim()) return;
     const t0 = ev.touches[0], depart = { x: t0.clientX, y: t0.clientY }, id = t0.identifier;
@@ -1521,7 +1743,7 @@ function brancherGlisser(zone) {
   // --- Souris (PC) : glisser dès que la souris bouge, bouton enfoncé ---
   zone.addEventListener("pointerdown", ev => {
     if (ev.pointerType !== "mouse" || ev.button > 0 || glisse) return;
-    const ligne = ev.target.closest(".ligne");
+    const ligne = ev.target.closest(".ligne, .tuile");
     if (!ligne || ev.target.closest("[data-plier]")) return;
     if (zone === $("liste") && $("recherche").value.trim()) return;
     const depart = { x: ev.clientX, y: ev.clientY };
@@ -1538,7 +1760,7 @@ function brancherGlisser(zone) {
     document.addEventListener("pointerup", lacher);
   });
   // Appui long : pas de menu du téléphone ni de sélection de texte sur les lignes
-  zone.addEventListener("contextmenu", ev => { if (ev.target.closest(".ligne")) ev.preventDefault(); });
+  zone.addEventListener("contextmenu", ev => { if (ev.target.closest(".ligne, .tuile")) ev.preventDefault(); });
 }
 brancherGlisser($("liste"));
 brancherGlisser($("vue-onglet"));
@@ -1572,10 +1794,10 @@ const elementVise = c => c && (c.dataset.lien && !elements.has(c.dataset.lien) ?
 function chercherCible() {
   const g = glisse;
   const sous = document.elementFromPoint(g.x, g.y);
-  let c = sous && elementVise(sous.closest(".ligne") || sous.closest(".fil-bout") || sous.closest(".plan-vue [data-lien]")
+  let c = sous && elementVise(sous.closest(".ligne") || sous.closest(".tuile") || sous.closest(".fil-bout") || sous.closest(".puce-piece") || sous.closest(".cl-tete") || sous.closest(".plan-vue [data-lien]")
     || sous.closest(".fa-boite.contenant") || sous.closest(".fa-case[data-case]"));
   // Ailleurs sur la liste (ou sur l'en-tête de l'endroit ouvert) : ranger ici
-  if (!c && sous && (sous.closest("#liste") || sous.closest("#courant")) && !$("liste").hidden) c = $("liste");
+  if (!c && sous && (sous.closest("#liste") || sous.closest("#tete")) && !$("liste").hidden) c = $("liste");
   const id = c ? cibleId(c) : null;
   if (c && g.interdits.has(id)) c = null;
   if (c === g.cible) return;
@@ -1629,7 +1851,7 @@ function poser(g, dest) {
   const vise = g.cible?.getBoundingClientRect?.();
   deplacer(g.id, dest);
   vibrer("depot");
-  const arrivee = document.querySelector(`.ligne[data-id="${dest}"]`) || document.querySelector(`.ligne[data-id="${g.id}"]`);
+  const arrivee = document.querySelector(`#liste [data-id="${dest}"]`) || document.querySelector(`#liste [data-id="${g.id}"]`);
   if (animationsReduites() || !vise) { g.etiquette.remove(); return; }
   const r = arrivee?.getBoundingClientRect() || vise;
   setTimeout(() => g.etiquette.remove(), 600);   // filet de sécurité si l'animation ne se termine pas
@@ -1738,6 +1960,7 @@ const COLONNES = [
   { header: "", key: "_photo", width: 5 },
   { header: "Nom", key: "nom", width: 30 },
   { header: "Type", key: "type", width: 9 },
+  { header: "Sert à", key: "sertA", width: 24 },
   { header: "Quantité", key: "quantite", width: 9, centre: true },
   { header: "État", key: "etat", width: 11 },
   { header: "Mobile", key: "mobile", width: 8, centre: true },
@@ -1753,19 +1976,30 @@ const COLONNES = [
   { header: "Dans (ID)", key: "parent", width: 12 }
 ];
 const COLONNES_ARCHIVE = [
-  ...COLONNES.slice(0, 4),
+  ...COLONNES.slice(0, 5),
   { header: "Raison", key: "raison", width: 9 },
   { header: "Sorti le", key: "sorti", width: 11 },
   { header: "Ancien endroit", key: "de", width: 38 },
-  ...COLONNES.slice(8, 13),
+  ...COLONNES.slice(9, 14),
   { header: "ID", key: "id", width: 12 },
   { header: "Dans (ID)", key: "parent", width: 12 },
   { header: "Avec (ID)", key: "avec", width: 12 }
 ];
+// Une case Excel garde 32 767 caractères au plus : un gros croquis perd un point sur deux jusqu'à rentrer
+function croquisPourExcel(c) {
+  let s = JSON.stringify(c), traits = c.traits;
+  while (s.length > 32000 && traits.length) {
+    traits = traits.map(t => { const p = t.d.split(" "); return { ...t, d: p.filter((x, i) => i % 2 === 0 || i === p.length - 1).join(" ") }; });
+    if (JSON.stringify(traits) === JSON.stringify(c.traits)) traits = traits.slice(0, Math.floor(traits.length / 2));
+    s = JSON.stringify({ ...c, traits });
+    c = { ...c, traits };
+  }
+  return s;
+}
 const iso = ms => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 function ligneXL(e) {
   const der = e.historique[e.historique.length - 1];
-  return { nom: e.nom, type: TYPES[e.type].nom, quantite: e.quantite ?? "", etat: ETATS[e.etat] || "", mobile: e.mobile ? "Oui" : "", couleur: e.couleur,
+  return { nom: e.nom, type: TYPES[e.type].nom, sertA: e.sertA, quantite: e.quantite ?? "", etat: ETATS[e.etat] || "", mobile: e.mobile ? "Oui" : "", couleur: e.couleur,
     chemin: cheminTexte(e), tags: e.tags.join(", "), note: e.note, achete: e.achat?.date || "", garantie: e.achat?.garantie || "",
     prix: e.achat?.prix ?? "", deplace: der ? dateCourte(der.le) : "", id: e.id, parent: e.parent, _image: e.photo || undefined,
     raison: e.archive ? RAISONS[e.archive.raison] : "", sorti: e.archive ? iso(e.archive.le) : "", de: e.archive?.de || "", avec: e.archive?.avec || "" };
@@ -1792,11 +2026,11 @@ $("btn-export").addEventListener("click", async () => {
       .flatMap(e => [e, ...[...elements.values()].filter(x => x.archive?.avec === e.id)]);
     if (sortis.length) ajouterFeuille(wb, "Archive", COLONNES_ARCHIVE, sortis.map(ligneXL), { hauteur: 21, figer: 2 });
     // Plans : un onglet à part, le plan en texte (JSON) pour pouvoir le réimporter tel quel
-    const plans = [...elements.values()].filter(e => !planVide(e.plan) || e.facade);
+    const plans = [...elements.values()].filter(e => !planVide(e.plan) || e.facade || e.croquis);
     if (plans.length) ajouterFeuille(wb, "Plans", [
       { header: "Nom", key: "nom", width: 24 }, { header: "ID", key: "id", width: 12 },
-      { header: "Plan", key: "plan", width: 40 }, { header: "Façade", key: "facade", width: 40 }
-    ], plans.map(e => ({ nom: e.nom, id: e.id, plan: planVide(e.plan) ? "" : JSON.stringify(e.plan), facade: e.facade ? JSON.stringify(e.facade) : "" })), { hauteur: 21 });
+      { header: "Plan", key: "plan", width: 40 }, { header: "Façade", key: "facade", width: 40 }, { header: "Croquis", key: "croquis", width: 40 }
+    ], plans.map(e => ({ nom: e.nom, id: e.id, plan: planVide(e.plan) ? "" : JSON.stringify(e.plan), facade: e.facade ? JSON.stringify(e.facade) : "", croquis: e.croquis ? croquisPourExcel(e.croquis) : "" })), { hauteur: 21 });
     await telechargerClasseur(wb, NOM_APPLI);
   } catch (err) { afficherToast("Export impossible : " + err.message, null); }
 });
@@ -1809,13 +2043,14 @@ $("fichier-import").addEventListener("change", async ev => {
   try {
     const wb = await lireClasseur(f);
     const plans = new Map();
-    const facades = new Map();
+    const facades = new Map(), croquis = new Map();
     const lireJSON = c => { try { const t = String(c.text || "").trim(); return t ? JSON.parse(t) : null; } catch (e) { return null; } };   // illisible : ignoré
     wb.getWorksheet("Plans")?.eachRow((rang, n) => {
       if (n === 1) return;
       const id = String(rang.getCell(2).text).trim();
       plans.set(id, lireJSON(rang.getCell(3)));
       facades.set(id, lireJSON(rang.getCell(4)));
+      croquis.set(id, lireJSON(rang.getCell(5)));
     });
     const typeDe = t => ORDRE_TYPES.find(k => simplifier(TYPES[k].nom) === simplifier(t) || k === simplifier(t)) || "objet";
     const cleDe = (table, t) => Object.keys(table).find(k => simplifier(table[k]) === simplifier(t) || k === simplifier(t)) || "";
@@ -1833,7 +2068,7 @@ $("fichier-import").addEventListener("change", async ev => {
         const sorti = Date.parse(lire(rang, "sorti le"));
         lus.push({ id: lire(rang, "id") || nouvelId(), nom, type: typeDe(lire(rang, "type")), parentId: lire(rang, "dans (id)"),
           chemin: archive ? "" : lire(rang, "emplacement"), tags: lire(rang, "tags").split(",").map(t => t.trim()).filter(Boolean),
-          note: lire(rang, "note"), photo: images.get(n) || "", quantite: lire(rang, "quantite"), etat: cleDe(ETATS, lire(rang, "etat")),
+          note: lire(rang, "note"), sertA: lire(rang, "sert a"), photo: images.get(n) || "", quantite: lire(rang, "quantite"), etat: cleDe(ETATS, lire(rang, "etat")),
           mobile: /^(oui|x|1|vrai)$/i.test(lire(rang, "mobile")),
           couleur: simplifier(lire(rang, "couleur")),
           achat: { date: lire(rang, "achete le"), garantie: lire(rang, "garantie"), prix: lire(rang, "prix").replace(",", ".") || null },
@@ -1856,7 +2091,7 @@ $("fichier-import").addEventListener("change", async ev => {
     const avant = new Map(elements);
     effacer(anciens);
     // Gardés depuis l'appli (pas dans le fichier) : historique, date de création, photo de facture
-    ecrire(lus.map(l => normaliser(l.id, { ...l, parent: l.parentId, plan: plans.get(l.id), facade: facades.get(l.id),
+    ecrire(lus.map(l => normaliser(l.id, { ...l, parent: l.parentId, plan: plans.get(l.id), facade: facades.get(l.id), croquis: croquis.get(l.id),
       achat: { ...l.achat, facture: avant.get(l.id)?.achat?.facture || "" },
       historique: avant.get(l.id)?.historique || [], cree: avant.get(l.id)?.cree || Date.now() })));
     afficherToast(`${lus.length} éléments importés`, null);
