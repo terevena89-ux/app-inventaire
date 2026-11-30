@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.9.1";
+const VERSION = "v0.9.2";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -76,6 +76,7 @@ function normaliser(id, d) {
     plan: normaliserPlan(d.plan),        // seulement pour un lieu (plan.js)
     vue: normaliserVue(d.vue),           // vue de face (vue.js) ; l'ancienne « facade » en colonnes est abandonnée (v0.9.1)
     couleur: COULEURS.includes(d.couleur) ? d.couleur : "",   // tuile de l'icône (au choix)
+    ic: ICONES_CHOIX[d.ic] ? d.ic : "",   // icône au choix (sinon celle du type)
     principal: !!d.principal,           // lieu montré en grand sur l'accueil (étoile)
     etat: ETATS[d.etat] ? d.etat : "",   // pastille : à ranger / introuvable
     mobile: !!d.mobile,                  // objet qui bouge souvent (pas d'endroit fixe)
@@ -87,7 +88,18 @@ function normaliser(id, d) {
   };
 }
 const ETATS = { aranger: "À ranger", introuvable: "Introuvable" };
-const COULEURS = ["jaune", "corail", "rose", "violet", "bleu", "turquoise", "vert", "gris"];
+const COULEURS = ["blanc", "beige", "jaune", "orange", "corail", "rouge", "rose", "violet", "bleu", "marine", "turquoise", "vert", "sapin", "marron", "gris", "noir"];
+// Icônes au choix (v0.9.2, Tabler « i-… » dans icones.svg) : contenants puis objets par thème
+const ICONES_GROUPES = [
+  ["Contenants", { box: "Boîte", package: "Carton", archive: "Caisse", "shopping-bag": "Sac", "paper-bag": "Sachet", backpack: "Sac à dos", briefcase: "Pochette", luggage: "Valise", basket: "Panier", bucket: "Bac", salt: "Bocal", flask: "Flacon", inbox: "Tiroir" }],
+  ["Vêtements", { shirt: "T-shirt", "shirt-sport": "Maillot", jacket: "Veste", sock: "Chaussette", shoe: "Chaussure", hanger: "Cintre", tie: "Cravate", eyeglass: "Lunettes", sunglasses: "Soleil", "device-watch": "Montre", diamond: "Bijou", umbrella: "Parapluie" }],
+  ["Bricolage", { hammer: "Marteau", tool: "Clé", tools: "Outils", "ruler-measure": "Mètre", bulb: "Ampoule", paint: "Peinture", ladder: "Échelle", scissors: "Ciseaux", "needle-thread": "Couture", lock: "Cadenas" }],
+  ["Maison", { cup: "Tasse", "tools-kitchen-2": "Couverts", soup: "Cuisine", bowl: "Bol", bottle: "Bouteille", candle: "Bougie", plant: "Plante", pill: "Médicament", "first-aid-kit": "Pharmacie", bath: "Bain", spray: "Spray", lamp: "Lampe", "wash-machine": "Linge" }],
+  ["Électronique et loisirs", { plug: "Chargeur", battery: "Pile", "device-mobile": "Téléphone", headphones: "Casque", "device-laptop": "Ordinateur", camera: "Photo", "device-gamepad-2": "Jeu vidéo", key: "Clés", "file-text": "Papiers", mail: "Courrier", book: "Livre", pencil: "Crayon", puzzle: "Jeu", "ball-football": "Ballon", "ball-basketball": "Basket", bike: "Vélo", tent: "Camping", plane: "Voyage", music: "Musique", gift: "Cadeau", wallet: "Portefeuille", paw: "Animal", dog: "Chien" }]
+];
+const ICONES_CHOIX = Object.assign({}, ...ICONES_GROUPES.map(([, g]) => g));
+const icDe = e => e.ic ? "i-" + e.ic : TYPES[e.type].ic;
+const couleurDe = id => { const c = elements.get(id)?.couleur; return c ? " coul-" + c : ""; };   // classe CSS (plan)
 const RAISONS = { jete: "Jeté", donne: "Donné", vendu: "Vendu", perdu: "Perdu", autre: "Autre" };
 // Achat = { date, garantie (AAAA-MM-JJ), prix (€), facture (photo) } ; null si rien n'est rempli
 function normaliserAchat(a) {
@@ -379,7 +391,7 @@ function candidatsLiens(ici, defaut) {
   const ailleurs = liensPartout(ici), dedans = new Set(descendants(ici));
   return [...elements.values()].filter(e => !e.archive && e.id !== ici).map(e => {
     const chemin = cheminTexte(e) || "Tout en haut";
-    return { id: e.id, nom: e.nom, ic: TYPES[e.type].ic, chemin, texte: simplifier(e.nom + " " + chemin), defaut: defaut(e), ailleurs: ailleurs.get(e.id) || "", dedans: dedans.has(e.id) };
+    return { id: e.id, nom: e.nom, ic: icDe(e), chemin, texte: simplifier(e.nom + " " + chemin), defaut: defaut(e), ailleurs: ailleurs.get(e.id) || "", dedans: dedans.has(e.id) };
   }).sort((a, b) => (b.dedans - a.dedans) || a.chemin.localeCompare(b.chemin, "fr") || a.nom.localeCompare(b.nom, "fr"));
 }
 function delierAilleurs(id, sauf) {
@@ -477,7 +489,7 @@ function afficherPlan(cur, accueil) {
   const chaine = [cur, ...ancetres(cur).reverse()].map(x => x.id);
   const rot = lireRotation(lieu.id);
   zone.dataset.lieu = lieu.id;
-  zone.innerHTML = planHTML(lieu.plan, { chaine, W: zone.clientWidth || 360, H: 230, rot })
+  zone.innerHTML = planHTML(lieu.plan, { chaine, W: zone.clientWidth || 360, H: 230, rot, couleur: couleurDe })
     // Boussole (comme une carte) : visible quand le plan est tourné ; la toucher remet le nord en haut
     + `<button class="boussole" data-action="nord" aria-label="Remettre le nord en haut"${Math.abs(rot) < 1 ? " hidden" : ""}><svg viewBox="0 0 24 24" style="transform:rotate(${rot}deg)"><path class="b-nord" d="M12 3l4 9h-8z"/><path class="b-sud" d="M12 21l-4-9h8z"/></svg></button>`
     + `<div class="plan-outils"><button class="btn-icone petit" data-plan-edit="${lieu.id}" aria-label="Modifier le plan">${icone("pencil")}</button>
@@ -500,7 +512,7 @@ function rafraichir() {
 
 const vignette = e => e.photo
   ? `<img class="vign" src="${e.photo}" alt="">`
-  : `<span class="vign t-${e.type}${e.couleur ? " coul-" + e.couleur : ""}">${icone(TYPES[e.type].ic)}</span>`;
+  : `<span class="vign t-${e.type}${e.couleur ? " coul-" + e.couleur : ""}">${icone(icDe(e))}</span>`;
 
 // Pastilles (à ranger, introuvable, mobile) et quantité « ×6 »
 const pastillesHTML = e => (e.etat ? `<span class="pastille p-${e.etat}">${ETATS[e.etat]}</span>` : "")
@@ -515,18 +527,14 @@ function ligneHTML(e, avecChemin, niv) {
     <div class="l-txt"><span class="l-nom"><span class="l-n">${echapper(e.nom)}</span>${qteHTML(e)}${pastillesHTML(e)}</span>${sous ? `<span class="l-sous${avecChemin ? " chemin" : ""}">${avecChemin ? icone("map-pin") : ""}${echapper(sous)}</span>` : ""}</div>
     ${cont && !avecChemin ? icone("chevron-right") : ""}</div>`;
 }
-// Tuile d'un contenant : nom, « sert à », aperçu de ce qu'il y a dedans
+// Tuile d'un contenant : nom et « sert à » seulement (le contenu se voit en l'ouvrant ou avec « Tout montrer »)
 function tuileHTML(e) {
-  const kids = enfants(e.id);
-  const apercu = kids.slice(0, 4).map(k => k.nom).join(", ") + (kids.length > 4 ? ` +${kids.length - 4}` : "");
   return `<div class="tuile${e.couleur ? " coul-" + e.couleur : ""}" data-id="${e.id}">
     <div class="t-haut">${vignette(e)}<b class="t-nom">${echapper(e.nom)}${qteHTML(e)}</b></div>
     ${e.etat || e.mobile ? `<span class="t-pastilles">${pastillesHTML(e)}</span>` : ""}
     ${e.sertA ? `<span class="t-sert">${echapper(e.sertA)}</span>` : ""}
-    <span class="t-apercu${kids.length ? "" : " vide-t"}">${kids.length ? echapper(apercu) : "Vide"}</span>
   </div>`;
 }
-
 // Puces-filtres sous la recherche (seulement s'il y a quelque chose à montrer)
 let filtre = "";
 const FILTRES = { aranger: ["À ranger", e => e.etat === "aranger"], mobile: ["Mobiles", e => e.mobile], introuvable: ["Introuvables", e => e.etat === "introuvable"] };
@@ -642,7 +650,7 @@ function afficherMaison() {
       <button class="cl-tete" data-dans="${principal.id}">${vignette(principal)}<span class="cl-nom"><b>${echapper(principal.nom)}</b>${principal.sertA ? `<span>${echapper(principal.sertA)}</span>` : ""}</span>${icone("chevron-right")}</button>
       ${avecPlan ? `<div class="plan-hote"></div>` : `<button class="plan-nouveau" data-plan-edit="${principal.id}">${icone("pencil")}Dessiner le plan</button>`}
       ${pieces.length ? (avecPlan
-        ? `<div class="puces-pieces">${pieces.map(p => `<button class="puce-piece" data-dans="${p.id}">${icone(TYPES[p.type].ic)}${echapper(p.nom)}</button>`).join("")}</div>`
+        ? `<div class="puces-pieces">${pieces.map(p => `<button class="puce-piece" data-dans="${p.id}">${icone(icDe(p))}${echapper(p.nom)}</button>`).join("")}</div>`
         : `<div class="tuiles">${pieces.map(tuileHTML).join("")}</div>`) : ""}
     </section>`;
   }
@@ -791,7 +799,7 @@ function ouvrirFiche(id) {
     ${e.sertA ? `<p class="f-sert">${echapper(e.sertA)}</p>` : ""}
     ${e.note ? `<p class="f-note">${echapper(e.note)}</p>` : ""}
     ${e.tags.length ? `<div class="f-tags">${e.tags.map(t => `<button class="puce" data-tag="${echapper(t)}">${echapper(t)}</button>`).join("")}</div>` : ""}
-    ${kids.length ? `<div class="f-contenu"><span class="h4">Contient</span><div class="f-kids">${kids.slice(0, 30).map(k => `<button class="puce-k" data-ouvrir-k="${k.id}">${icone(TYPES[k.type].ic)}${echapper(k.nom)}</button>`).join("")}${kids.length > 30 ? `<span class="f-type">+${kids.length - 30}</span>` : ""}</div></div>` : ""}
+    ${kids.length ? `<div class="f-contenu"><span class="h4">Contient</span><div class="f-kids">${kids.slice(0, 30).map(k => `<button class="puce-k" data-ouvrir-k="${k.id}">${icone(icDe(k))}${echapper(k.nom)}</button>`).join("")}${kids.length > 30 ? `<span class="f-type">+${kids.length - 30}</span>` : ""}</div></div>` : ""}
     <div class="f-actions">
       ${e.etat === "introuvable" ? `<button class="btn plein" data-action="retrouve">${icone("check")}Retrouvé</button>` : ""}
       <button class="btn${e.etat === "introuvable" ? "" : " plein"}" data-action="deplacer">${icone("transfer")}${e.etat === "aranger" || (!e.parent && e.type === "objet") ? "Ranger" : "Déplacer"}</button>
@@ -846,10 +854,10 @@ function ouvrirFormulaire(e, parent, typeImpose) {
   const parentEl = elements.get(neuf ? parent : e.parent);
   form = { id: e?.id, parent: neuf ? (parentEl ? parentEl.id : "") : e.parent,
     type: neuf ? (typeImpose || TYPE_PROPOSE[parentEl ? parentEl.type : ""]) : e.type, photo: e?.photo || "",
-    etat: e?.etat || "", mobile: !!e?.mobile, facture: e?.achat?.facture || "", couleur: e?.couleur || "" };
+    etat: e?.etat || "", mobile: !!e?.mobile, facture: e?.achat?.facture || "", couleur: e?.couleur || "", ic: e?.ic || "" };
   const a = e?.achat || {};
   // Détails (type, note, tags, couleur, pastilles, quantité, achat) repliés, sauf s'il y a déjà quelque chose dedans
-  const ouvert = !!e && !!(e.note || e.tags.length || e.couleur || e.etat || e.mobile || e.quantite != null || e.achat);
+  const ouvert = !!e && !!(e.note || e.tags.length || e.couleur || e.ic || e.etat || e.mobile || e.quantite != null || e.achat);
   // Ajout depuis l'accueil : le type se choisit d'abord, et l'endroit en dépend (voir parentAccueil)
   form.accueil = neuf && !parentEl;
   if (form.accueil) form.parent = parentAccueil(form.type);
@@ -869,6 +877,9 @@ function ouvrirFormulaire(e, parent, typeImpose) {
     <input id="f-tags" class="champ" placeholder="Tags, séparés par des virgules" value="${echapper((e?.tags || []).join(", "))}">
     <div class="suggestions" id="f-sugg"></div>
     <div class="f-couleurs">${["", ...COULEURS].map(c => `<button type="button" class="pastel${c ? " coul-" + c : " aucune"}" data-couleur="${c}" aria-pressed="${c === form.couleur}" aria-label="${c || "Sans couleur"}"></button>`).join("")}</div>
+    <details class="f-icones"><summary><span class="f-ic-actuelle">${icone(form.ic ? "i-" + form.ic : TYPES[form.type].ic)}</span>Icône</summary>
+      ${(form.type === "objet" ? [...ICONES_GROUPES.slice(1), ICONES_GROUPES[0]] : ICONES_GROUPES).map(([g, l], i) => `<div class="h4 f-ic-titre">${g}</div><div class="f-ic-grille">${i === 0 ? `<button type="button" data-ic="" aria-pressed="${!form.ic}" aria-label="Celle du type">${icone(TYPES[form.type].ic)}</button>` : ""}${Object.entries(l).map(([k, n]) => `<button type="button" data-ic="${k}" aria-pressed="${k === form.ic}" aria-label="${n}" title="${n}">${icone("i-" + k)}</button>`).join("")}</div>`).join("")}
+    </details>
     <div class="f-etats">
       <button type="button" class="filtre p-aranger" data-etat="aranger" aria-pressed="${form.etat === "aranger"}">À ranger</button>
       <button type="button" class="filtre p-mobile" data-etat="mobile" aria-pressed="${form.mobile}">Mobile</button>
@@ -922,7 +933,7 @@ function enregistrerFormulaire(autre) {
   const q = $("f-qte").value.trim();
   const achat = normaliserAchat({ date: $("f-date").value, garantie: $("f-garantie").value, prix: $("f-prix").value.replace(",", ".").trim() || null, facture: form.facture });
   ecrire([normaliser(base.id, { ...base, nom, type: form.type, note: $("f-note").value.trim(), sertA: $("f-sert").hidden ? "" : $("f-sert").value, tags, photo: form.photo,
-    etat, mobile: form.mobile, quantite: q === "" ? null : q, achat, couleur: form.couleur })]);
+    etat, mobile: form.mobile, quantite: q === "" ? null : q, achat, couleur: form.couleur, ic: form.ic })]);
   vibrer("succes"); feterCoche();
   if (autre) {   // saisie à la chaîne : même endroit, même type
     afficherToast(`Ajouté : ${nom}`, null);
@@ -967,7 +978,7 @@ function remplirDeplacer(e) {
   const interdits = new Set([e.id, ...descendants(e.id)]);
   const q = simplifier($("d-cherche").value);
   const ligne = (x, prof) => `<button class="d-ligne${x && x.id === e.parent || !x && !e.parent ? " ici" : ""}" data-dest="${x ? x.id : ""}" style="padding-left:${6 + prof * 14}px">
-      ${icone(x ? TYPES[x.type].ic : "home")}<span class="d-txt"><span class="d-nom">${x ? echapper(x.nom) : "Tout en haut"}</span>
+      ${icone(x ? icDe(x) : "home")}<span class="d-txt"><span class="d-nom">${x ? echapper(x.nom) : "Tout en haut"}</span>
       ${prof < 0 && x ? `<span class="d-ch">${echapper(cheminTexte(x) || "Tout en haut")}</span>` : ""}</span>
       ${x && x.id === e.parent || !x && !e.parent ? `<span class="ici-txt">ici</span>` : ""}</button>`;
   let html = "";
@@ -1088,7 +1099,7 @@ function ouvrirEndroit(id) {
   if (plan) {
     const c = cadrage(plan, chaine.map(x => x.id)), rot = lireRotation(lieu.id), ctr = centrePlan(plan);
     b0 = boiteTournee(cadrage(plan, []).box, rot, ctr); b1 = boiteTournee(c.box, rot, ctr);
-    svg = svgVue(plan, { rot, W: 340, H: 200 }, b0, c.focus);
+    svg = svgVue(plan, { rot, W: 340, H: 200, couleur: couleurDe }, b0, c.focus);
   }
   ouvrirVoile(`<div class="f-tete"><h2>${echapper(e.nom)}</h2><button class="btn-icone" data-action="fermer" aria-label="Fermer">${icone("x")}</button></div>
     <div class="f-chemin">${icone("map-pin")}<span>${echapper(cheminTexte(e) || "Tout en haut")}</span></div>
@@ -1258,6 +1269,12 @@ document.addEventListener("click", ev => {
       return;
     }
     if ((b = el("[data-raison]"))) { archiver(voileId, b.dataset.raison); return; }
+    if ((b = el("[data-ic]"))) {   // icône au choix (formulaire)
+      form.ic = b.dataset.ic;
+      $("voile").querySelectorAll("[data-ic]").forEach(x => x.setAttribute("aria-pressed", x === b));
+      $("voile").querySelector(".f-ic-actuelle").innerHTML = icone(form.ic ? "i-" + form.ic : TYPES[form.type].ic);
+      vibrer("tic"); return;
+    }
     if ((b = el("[data-couleur]"))) {
       form.couleur = b.dataset.couleur;
       $("voile").querySelectorAll("[data-couleur]").forEach(x => x.setAttribute("aria-pressed", x === b));
@@ -1678,6 +1695,7 @@ const COLONNES = [
   { header: "État", key: "etat", width: 11 },
   { header: "Mobile", key: "mobile", width: 8, centre: true },
   { header: "Couleur", key: "couleur", width: 10 },
+  { header: "Icône", key: "ic", width: 14 },
   { header: "Emplacement", key: "chemin", width: 38 },
   { header: "Tags", key: "tags", width: 18 },
   { header: "Note", key: "note", width: 30 },
@@ -1693,7 +1711,7 @@ const COLONNES_ARCHIVE = [
   { header: "Raison", key: "raison", width: 9 },
   { header: "Sorti le", key: "sorti", width: 11 },
   { header: "Ancien endroit", key: "de", width: 38 },
-  ...COLONNES.slice(9, 14),
+  ...COLONNES.slice(10, 15),
   { header: "ID", key: "id", width: 12 },
   { header: "Dans (ID)", key: "parent", width: 12 },
   { header: "Avec (ID)", key: "avec", width: 12 }
@@ -1701,7 +1719,7 @@ const COLONNES_ARCHIVE = [
 const iso = ms => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 function ligneXL(e) {
   const der = e.historique[e.historique.length - 1];
-  return { nom: e.nom, type: TYPES[e.type].nom, sertA: e.sertA, quantite: e.quantite ?? "", etat: ETATS[e.etat] || "", mobile: e.mobile ? "Oui" : "", couleur: e.couleur,
+  return { nom: e.nom, type: TYPES[e.type].nom, sertA: e.sertA, quantite: e.quantite ?? "", etat: ETATS[e.etat] || "", mobile: e.mobile ? "Oui" : "", couleur: e.couleur, ic: ICONES_CHOIX[e.ic] || "",
     chemin: cheminTexte(e), tags: e.tags.join(", "), note: e.note, achete: e.achat?.date || "", garantie: e.achat?.garantie || "",
     prix: e.achat?.prix ?? "", deplace: der ? dateCourte(der.le) : "", id: e.id, parent: e.parent, _image: e.photo || undefined,
     raison: e.archive ? RAISONS[e.archive.raison] : "", sorti: e.archive ? iso(e.archive.le) : "", de: e.archive?.de || "", avec: e.archive?.avec || "" };
@@ -1771,7 +1789,7 @@ $("fichier-import").addEventListener("change", async ev => {
           chemin: archive ? "" : lire(rang, "emplacement"), tags: lire(rang, "tags").split(",").map(t => t.trim()).filter(Boolean),
           note: lire(rang, "note"), sertA: lire(rang, "sert a"), photo: images.get(n) || "", quantite: lire(rang, "quantite"), etat: cleDe(ETATS, lire(rang, "etat")),
           mobile: /^(oui|x|1|vrai)$/i.test(lire(rang, "mobile")),
-          couleur: simplifier(lire(rang, "couleur")),
+          couleur: simplifier(lire(rang, "couleur")), ic: cleDe(ICONES_CHOIX, lire(rang, "icone")),
           achat: { date: lire(rang, "achete le"), garantie: lire(rang, "garantie"), prix: lire(rang, "prix").replace(",", ".") || null },
           archive: archive ? { raison: cleDe(RAISONS, lire(rang, "raison")) || "autre", le: Number.isFinite(sorti) ? sorti : Date.now(),
             de: lire(rang, "ancien endroit"), avec: lire(rang, "avec (id)") } : null });

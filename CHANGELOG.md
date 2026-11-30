@@ -1,5 +1,12 @@
 # Inventaire — journal des nouveautés
 
+## 0.9.2 — 2026-11-30
+Icônes, couleurs, plan en couleurs.
+- Icône au choix pour chaque élément (formulaire › Plus de détails › Icône) : contenants (boîte, carton, caisse, sac, sachet, sac à dos, pochette, valise, panier, bac, bocal, flacon, tiroir) et objets par thème (vêtements, bricolage, maison, électronique et loisirs) — 72 icônes Tabler. Gardée dans l'Excel (colonne « Icône »).
+- 16 couleurs au lieu de 8 : + blanc, beige, orange, rouge, bleu marine, vert sapin, marron, noir.
+- Plan : un meuble relié prend la couleur de son élément.
+- Tuiles des contenants : seulement le nom et « Sert à » (plus d'aperçu du contenu).
+
 ## 0.9.1 — 2026-11-30
 Nouvelle vue de face, nouveau « Relier ».
 - Vue de face refaite (⋯ du meuble › Vue de face) : un **tableau** au choix (modèles de départ ou « Sans tableau »), colonnes et lignes à ajouter / retirer, largeurs réglées par les petits ronds au-dessus et à gauche ; **fusion** en tirant un bord de la case choisie (Défusionner pour revenir). Par-dessus : **formes libres** rectangle, cercle, polygone (coins à tirer, « + » pour en ajouter), ligne ; à déplacer, étirer, tourner, et aimantées (bords du meuble, lignes du tableau, autres formes). Hauteur du meuble : barre sous le dessin. Genre au choix par case (étagère, tiroir, penderie, porte, dessus, dessous).

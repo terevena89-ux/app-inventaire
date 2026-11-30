@@ -285,7 +285,8 @@ export function contenuSVG(plan, o = {}) {
       + `</g>`;
   }
   for (const m of plan.meubles) {
-    const cls = (o.focus && m.lien === o.focus ? " actif" : "") + (sel && sel.id === m.id ? " sel" : "");
+    let cls = (o.focus && m.lien === o.focus ? " actif" : "") + (sel && sel.id === m.id ? " sel" : "");
+    if (o.couleur && m.lien) cls += o.couleur(m.lien);   // v0.9.2 : couleur de l'élément relié
     s += `<g class="pl-meuble${cls}" transform="translate(${m.x} ${m.y}) rotate(${m.rot})" data-k="meuble" data-id="${m.id}"${lien(m)}>${dessin(m.mod, m.w, m.h)}</g>`;
   }
   // Noms (toujours à l'horizontale) ; pas sur le plan de l'accueil ni dans « Voir l'endroit »
@@ -350,7 +351,7 @@ export function boiteTournee(b, rot, [cx, cy]) {
 export function svgVue(plan, o, box, focus) {
   const c = centrePlan(plan), rot = o.rot || 0, k = Math.max(box.w / (o.W || 340), box.h / (o.H || 200));
   return `<svg class="plan-vue" viewBox="${box.x} ${box.y} ${box.w} ${box.h}" preserveAspectRatio="xMidYMid meet" data-cx="${c[0]}" data-cy="${c[1]}" data-rot="${rot}">
-    <g class="pl-rot" transform="rotate(${rot} ${c[0]} ${c[1]})">${contenuSVG(plan, { focus, k, nom: o.nom, sansNoms: true })}</g></svg>`;
+    <g class="pl-rot" transform="rotate(${rot} ${c[0]} ${c[1]})">${contenuSVG(plan, { focus, k, nom: o.nom, couleur: o.couleur, sansNoms: true })}</g></svg>`;
 }
 export function vueHTML(plan, o) {
   const { focus, box } = cadrage(plan, o.chaine || []);
