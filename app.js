@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.9.3";
+const VERSION = "v0.9.4";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -698,7 +698,7 @@ function afficherDans(cur) {
     if (objs.length) html += (conts.length ? `<div class="groupe-titre h4">Objets</div>` : "") + `<div class="objets">${objs.map(e => ligneHTML(e)).join("")}</div>`;
   }
   $("liste").innerHTML = html;
-  majAjoutRapide(cur);
+  if (reglages.ajout !== "menu") majAjoutRapide(cur);   // réglage « Ajouter » : barre en bas, ou seulement par le menu ⋯
 }
 
 // ---------- Ouvrir : boîte en pop-up, case en plein écran animé (v0.9.3) ----------
@@ -806,6 +806,7 @@ function remplirCarte(c, id, niveau) {
   c.querySelector(".pb-corps").innerHTML = (e.sertA ? `<p class="sert">${echapper(e.sertA)}</p>` : "")
     + `<div class="pb-liste objets" data-depot="${id}">${kids.length ? kids.map(k => ligneHTML(k)).join("") : `<div class="vide">Vide</div>`}</div>`;
   c.querySelector(".pb-nom").placeholder = `Ajouter dans ${e.nom}`;
+  c.querySelector(".pb-ajout").hidden = reglages.ajout === "menu";
 }
 function animerCarte(c, depuis) {
   if (animationsReduites()) return;
@@ -950,9 +951,10 @@ function ouvrirFiche(id) {
     ${e.photo ? `<img class="f-photo" src="${e.photo}" alt="">` : ""}
     <div class="f-tete">${e.photo ? "" : vignette(e)}
       <div class="f-titre"><h2>${echapper(e.nom)}</h2><span class="f-type">${TYPES[e.type].nom}</span>${pastillesHTML(e)}</div>
+      <button class="btn-icone" data-action="modifier" aria-label="Modifier">${icone("pencil")}</button>
       <div class="menu-wrap"><button class="btn-icone" data-action="menu" aria-label="Plus">${icone("dots")}</button>
         <div class="menu" hidden>
-          <button data-action="modifier">${icone("pencil")}Modifier</button>
+          ${cont ? `<button data-action="ajouter-ici">${icone("plus")}Ajouter ici</button>` : ""}
           ${kids.length ? `<button data-action="verifier">${icone("check")}Vérifier le contenu</button>` : ""}
           ${lieuTop ? `<button data-action="plan-dessiner">${icone("polygon")}${planVide(e.plan) ? "Dessiner le plan" : "Modifier le plan"}</button>` : ""}
           ${vueOk ? `<button data-action="vue-modifier">${icone("case")}${e.vue ? "Modifier la vue de face" : "Vue de face"}</button>` : ""}
@@ -1177,6 +1179,7 @@ function afficherReglages() {
   $("version").textContent = VERSION;
   $("theme-actuel").textContent = NOMS_THEME[reglages.theme] || "Auto";
   document.querySelectorAll("[data-anim-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.animChoix === reglages.animations));
+  document.querySelectorAll("[data-ajout-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.ajoutChoix === (reglages.ajout === "menu" ? "menu" : "facile")));
   document.querySelectorAll("[data-vib-choix]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.vibChoix === "oui") === String(reglages.vibrations !== false)));
   $("btn-deconnexion").hidden = MODE_DEMO;
   // Lieu principal : son plan est sur l'accueil (synchronisé, c'est une donnée du lieu)
@@ -1378,6 +1381,7 @@ document.addEventListener("click", ev => {
   let b;
   if ((b = el("[data-aller]"))) { const a = b.dataset.aller; a === "accueil" ? naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : "") : naviguer(a); return; }
   if ((b = el("[data-theme-choix]"))) { changerReglage("theme", b.dataset.themeChoix); window.appliquerTheme(b.dataset.themeChoix); afficherTheme(); return; }
+  if ((b = el("[data-ajout-choix]"))) { changerReglage("ajout", b.dataset.ajoutChoix); afficherReglages(); return; }
   if ((b = el("[data-vib-choix]"))) { changerReglage("vibrations", b.dataset.vibChoix === "oui"); afficherReglages(); vibrer("succes"); return; }
   if ((b = el("[data-anim-choix]"))) { changerReglage("animations", b.dataset.animChoix); document.documentElement.dataset.anim = b.dataset.animChoix; afficherReglages(); return; }
   if (t === $("ecran-reglages") || t === $("ecran-theme") || t === $("ecran-archive")) { naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : ""); return; }
@@ -1401,6 +1405,7 @@ document.addEventListener("click", ev => {
         vibrer("tic");
       }
       else if (a === "modifier") remplacer("modifier=" + voileId);
+      else if (a === "ajouter-ici") remplacer("ajouter=" + voileId);
       else if (a === "supprimer") supprimer(voileId);
       else if (a === "sortir") remplacer("sortir=" + voileId);
       else if (a === "principal") {   // un seul lieu principal

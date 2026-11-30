@@ -1,5 +1,9 @@
 # Inventaire — journal des nouveautés
 
+## 0.9.4 — 2026-11-30
+- Réglages › Apparence › Ajouter : « Barre en bas » (comme avant) ou « Menu ⋯ » (pas de barre, écran plus propre ; on ajoute par ⋯ › Ajouter ici, aussi dans les pop-up des boîtes).
+- Fiche : crayon Modifier visible en haut (2 touchers au lieu de 3) ; « Ajouter ici » dans le menu ⋯ des contenants.
+
 ## 0.9.3 — 2026-11-30
 Boîtes en pop-up, glisser refait.
 - Toucher une boîte l'ouvre en pop-up (la carte grandit depuis la tuile). Une boîte dans la boîte s'ouvre par-dessus (← pour revenir). Dans le pop-up : ajout rapide, plein écran, fiche ⋯ ; × ou le fond ferme tout.
