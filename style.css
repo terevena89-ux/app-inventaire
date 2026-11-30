@@ -443,7 +443,7 @@ button.reg:active { background: var(--appui); }
 .tuile.coul-blanc { box-shadow: inset 0 4px 0 #fff, inset 0 0 0 1px var(--trait), var(--ombre-douce); }
 .f-couleurs { flex-wrap: wrap; }
 /* Plan : un meuble relié prend la couleur de son élément */
-.plan-vue .pl-meuble[class*="coul-"] * { fill: var(--cf); }
+.plan-vue .pl-meuble[class*="coul-"] * { fill: color-mix(in srgb, var(--cf) 38%, transparent); }   /* transparent : on voit encore le sol */
 .plan-vue .pl-meuble.actif[class*="coul-"] * { stroke: var(--accent); stroke-width: 2.5; }
 /* Choix de l'icône (formulaire) */
 .f-icones { margin: 0 0 8px; border: 1px solid var(--trait); border-radius: 12px; padding: 4px 10px; }
@@ -656,3 +656,56 @@ button.reg:active { background: var(--appui); }
 .eclat { position: fixed; left: 50%; top: 45%; z-index: 80; pointer-events: none; }
 .eclat i { position: absolute; width: 8px; height: 8px; margin: -4px; border-radius: 2px; background: var(--c); animation: eclat .8s cubic-bezier(.2,.7,.3,1) forwards; }
 @keyframes eclat { to { transform: translate(var(--dx), var(--dy)) rotate(200deg); opacity: 0; } }
+
+/* ---------- v0.9.3 : pop-up des boîtes ---------- */
+.pb-couche { position: fixed; inset: 0; z-index: 18; }
+.pb-fond { position: absolute; inset: 0; background: rgba(20,14,6,.36); opacity: 0; transition: opacity .22s; }
+.pb-fond.on { opacity: 1; }
+.pb-fond.cible { background: rgba(169,120,74,.45); }
+.pb { position: absolute; left: max(10px, calc(50% - 300px)); right: max(10px, calc(50% - 300px)); top: calc(60px + var(--niv, 0) * 26px + env(safe-area-inset-top, 0px));
+  max-height: calc(100% - 80px - var(--niv, 0) * 26px - env(safe-area-inset-top, 0px)); display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px;
+  border-radius: 18px; background: var(--carte); box-shadow: var(--ombre); transition: filter .2s, transform .2s; transform-origin: 50% 0; }
+.pb.dessous { filter: brightness(.92); transform: scale(.96); }
+.pb-tete { display: flex; align-items: center; gap: 4px; min-height: 40px; }
+.pb-tete b { flex: 1; min-width: 0; font-size: 16px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; margin-left: 4px; }
+.pb-tete .vign { width: 30px; height: 30px; }
+.pb-tete .btn-icone { width: 34px; height: 34px; }
+.pb-corps { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+.pb-corps .sert { margin: 0 2px 8px; }
+.pb-liste.objets { box-shadow: none; background: var(--fond); }
+.pb-liste .vide { padding: 18px 0; }
+.pb-liste.cible { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.pb-ajout { display: flex; gap: 6px; }
+.pb-nom { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--trait); background: var(--fond); color: var(--texte); font: inherit; font-size: 15px; outline: 0; }
+.pb-nom:focus { border-color: var(--accent); background: var(--carte); }
+.pb-carton { position: absolute; left: 50%; top: 32%; width: 140px; margin-left: -70px; pointer-events: none; }
+.pb-carton svg { width: 100%; overflow: visible; }
+.pb-carton .corps { fill: var(--kraft); stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
+.pb-carton .couv { fill: var(--accent-fond); stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; transform-origin: 8px 40px; transform-box: view-box; }
+
+/* Case d'un meuble : le meuble en titre, la case en sous-titre bien visible */
+.case-titre { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; max-width: 100%; margin-top: 2px; padding: 3px 11px 3px 7px; border-radius: 9px;
+  background: var(--accent-fond); color: #fff; font-size: 15px; font-weight: 800; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-theme="sombre"] .case-titre { color: #1b1712; }
+.case-titre .ic { width: 16px; height: 16px; flex: none; }
+.zoom-case { position: fixed; z-index: 30; pointer-events: none; display: grid; place-items: center; background: var(--accent-doux); border: 2px solid var(--accent); }
+.zoom-case b { color: var(--accent); font-size: 18px; }
+
+/* Glisser : zone « Sortir » en haut, grosses cibles */
+.sortir { position: fixed; left: 0; right: 0; top: 0; z-index: 55; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px; background: var(--carte); box-shadow: var(--ombre); animation: descend .18s ease-out; }
+.sortir::-webkit-scrollbar { display: none; }
+@keyframes descend { from { transform: translateY(-100%); } }
+.sortir .h4 { flex: none; color: var(--accent); }
+.sortir-cible { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 46px; padding: 0 14px 0 10px; border-radius: 12px;
+  border: 1.5px dashed var(--trait); background: var(--fond); font-weight: 700; font-size: 14px; }
+.sortir-cible.premier { border-color: var(--accent); color: var(--accent); }
+.sortir-cible .ic { width: 18px; height: 18px; }
+.sortir-cible.cible { background: var(--accent-doux); border-style: solid; border-color: var(--accent); color: var(--accent); }
+
+/* Section « Tout » : 3 modes en icônes */
+.seg-ic button { display: grid; place-items: center; width: 40px; height: 32px; padding: 0; }
+.seg-ic .ic { width: 19px; height: 19px; }
+#vue-onglet.compacte > .ligne { min-height: 36px; margin-bottom: 3px; padding-block: 3px; }
+#vue-onglet.compacte .vign { width: 26px; height: 26px; }
+#vue-onglet.compacte .vign .ic { width: 15px; height: 15px; }

@@ -1,5 +1,15 @@
 # Inventaire — journal des nouveautés
 
+## 0.9.3 — 2026-11-30
+Boîtes en pop-up, glisser refait.
+- Toucher une boîte l'ouvre en pop-up (la carte grandit depuis la tuile). Une boîte dans la boîte s'ouvre par-dessus (← pour revenir). Dans le pop-up : ajout rapide, plein écran, fiche ⋯ ; × ou le fond ferme tout.
+- Cases d'un meuble (plein écran) : le meuble en titre, la case en sous-titre bien visible ; on y entre en zoomant depuis la case.
+- Réglages › Animations : Simples / Complètes / **Max** (Max = couvercle qui s'ouvre pour les boîtes, tiroir qui sort pour les cases).
+- Glisser : réordonner à la main (les autres s'écartent, ordre gardé et synchronisé, remplace le tri) ; rester ½ s au centre d'un contenant = ranger dedans, 0,7 s de plus = l'ouvrir ; zone « Sortir » en haut pendant le glisser (contenant au-dessus et étages plus haut) ; lâcher hors d'un pop-up = dans ce qui est en dessous ; lâcher sur une tuile sans attendre = dans l'endroit ouvert.
+- Corrigé : après avoir ouvert un autre endroit en glissant, l'écran restait bloqué (impossible de défiler ou de reglisser).
+- Plan : couleur des meubles en transparent, seulement quand on est dans une pièce.
+- Section « Tout » : 3 modes en icônes (liste avec l'emplacement, liste compacte, escalier) ; nouvelle icône du bouton sur l'accueil.
+
 ## 0.9.2 — 2026-11-30
 Icônes, couleurs, plan en couleurs.
 - Icône au choix pour chaque élément (formulaire › Plus de détails › Icône) : contenants (boîte, carton, caisse, sac, sachet, sac à dos, pochette, valise, panier, bac, bocal, flacon, tiroir) et objets par thème (vêtements, bricolage, maison, électronique et loisirs) — 72 icônes Tabler. Gardée dans l'Excel (colonne « Icône »).

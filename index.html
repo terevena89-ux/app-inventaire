@@ -83,8 +83,9 @@
       <button class="reg" data-aller="theme"><span>Thème</span><span class="val"><span id="theme-actuel"></span><svg class="ic"><use href="icones/icones.svg#chevron-right"></use></svg></span></button>
       <div class="reg"><span>Animations</span>
         <div id="choix-animations" class="seg">
-          <button data-anim-choix="completes">Complètes</button>
           <button data-anim-choix="simples">Simples</button>
+          <button data-anim-choix="completes">Complètes</button>
+          <button data-anim-choix="max">Max</button>
         </div>
       </div>
       <div class="reg"><span>Vibrations</span>
@@ -130,6 +131,9 @@
     <div id="liste-archive"></div>
   </div>
 </section>
+
+<!-- Pop-up des boîtes (empilés pour une boîte dans la boîte) : remplis par app.js -->
+<div id="boites" class="pb-couche" hidden><div class="pb-fond"></div></div>
 
 <!-- Fiche, formulaire, « Déplacer » : remplis par app.js -->
 <div id="voile" class="voile" hidden></div>

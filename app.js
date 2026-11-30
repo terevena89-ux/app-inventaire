@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.9.2";
+const VERSION = "v0.9.3";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -77,6 +77,7 @@ function normaliser(id, d) {
     vue: normaliserVue(d.vue),           // vue de face (vue.js) ; l'ancienne « facade » en colonnes est abandonnée (v0.9.1)
     couleur: COULEURS.includes(d.couleur) ? d.couleur : "",   // tuile de l'icône (au choix)
     ic: ICONES_CHOIX[d.ic] ? d.ic : "",   // icône au choix (sinon celle du type)
+    ordre: d.ordre == null || !Number.isFinite(+d.ordre) ? null : +d.ordre,   // ordre choisi à la main (glisser), sinon tri automatique
     principal: !!d.principal,           // lieu montré en grand sur l'accueil (étoile)
     etat: ETATS[d.etat] ? d.etat : "",   // pastille : à ranger / introuvable
     mobile: !!d.mobile,                  // objet qui bouge souvent (pas d'endroit fixe)
@@ -251,6 +252,8 @@ function indexer() {
       const rang = new Map(liensVue(v).map((id, i) => [id, i]));
       l.sort((a, b) => (rang.get(a.id) ?? 1e9) - (rang.get(b.id) ?? 1e9));
     }
+    // Ordre choisi à la main : il passe avant tout (les nouveaux, sans ordre, arrivent en bas)
+    if (l.some(x => x.ordre != null)) l.sort((a, b) => (a.ordre ?? 1e9) - (b.ordre ?? 1e9));
   }
 }
 const enfants = id => parParent.get(id) || [];
@@ -279,7 +282,7 @@ function descendants(id) {
 let dansId = "";
 let hashActuel = "";   // adresse de l'écran affiché (sans le #)
 let hashSous = "";     // écran de base sous une fenêtre (fiche, réglages…) : on y revient en la fermant
-const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "plan", "vue", "reglages", "theme", "archive"];
+const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "boite", "plan", "vue", "reglages", "theme", "archive"];
 const cleDe = h => String(h).split("=")[0];
 function naviguer(adresse) {
   if (history.state?.socle) history.pushState({ appli: 1 }, "", "#" + adresse);   // ré-armer le retour
@@ -291,6 +294,9 @@ const aller = naviguer, remplacer = naviguer;
 function cibleRetour() {
   const cle = cleDe(hashActuel);
   if (cle === "theme" || cle === "archive") return "reglages";
+  // Pop-up des boîtes : une fiche ouverte par-dessus revient à la boîte ; une sous-boîte revient à la boîte d'avant
+  if (cle === "boite" && pileBoites.length > 1) return "boite=" + pileBoites.at(-2).id;
+  if (cle !== "boite" && !["plan", "vue", "reglages", "theme", "archive"].includes(cle) && COUCHES.includes(cle) && pileBoites.length) return "boite=" + pileBoites.at(-1).id;
   if (COUCHES.includes(cle)) return COUCHES.includes(cleDe(hashSous)) ? "" : hashSous;
   if ($("recherche").value.trim() || filtre || rechercheIci) return "effacer";
   if (onglet !== "maison") return dansId ? "dans=" + dansId : "";
@@ -354,7 +360,10 @@ function router() {
   // Glissement doux : entrer dans un contenant = la liste arrive de droite, remonter = de gauche
   if (avant !== dansId && !animationsReduites()) {
     const entre = !avant || (elements.get(dansId) && ancetres(elements.get(dansId)).some(a => a.id === avant));
-    const dx = entre ? 26 : -26;
+    const dx = entre ? (glissePlein ? innerWidth : 26) : -26;   // « Max » : l'écran de la case arrive de la droite
+    const caseQuittee = elements.get(avant)?.type === "case" && elements.get(avant).parent === dansId ? avant : "";
+    glissePlein = false;
+    if (caseQuittee) requestAnimationFrame(() => sortirCase(caseQuittee));
     requestAnimationFrame(() => ["tete", "plan", "facade", "liste"].forEach(i => $(i).animate(
       [{ transform: `translateX(${dx}px)`, opacity: .35 }, { transform: "none", opacity: 1 }], { duration: 220, easing: "cubic-bezier(.2,.8,.3,1)" })));
   }
@@ -373,6 +382,9 @@ function router() {
   else if (cle === "endroit") { if (voileType !== "endroit") ouvrirEndroit(val); }
   else if (cle === "verifier") { if (voileType !== "verifier") ouvrirVerifier(val); }
   else if (cle !== "plan" && cle !== "vue") fermerVoile();
+  // Boîtes en pop-up : gardées sous une fiche ouverte depuis elles ; fermées en changeant d'écran
+  if (cle === "boite") afficherPileBoites(val);
+  else if (!COUCHES.includes(cle) || ["plan", "vue", "reglages", "theme", "archive"].includes(cle)) fermerBoites(false);
 }
 // ---------- Relier (plan et vue de face) ----------
 // Un élément n'est relié qu'à un seul dessin dans tout l'inventaire (pièce / meuble d'un plan, case / forme
@@ -489,7 +501,8 @@ function afficherPlan(cur, accueil) {
   const chaine = [cur, ...ancetres(cur).reverse()].map(x => x.id);
   const rot = lireRotation(lieu.id);
   zone.dataset.lieu = lieu.id;
-  zone.innerHTML = planHTML(lieu.plan, { chaine, W: zone.clientWidth || 360, H: 230, rot, couleur: couleurDe })
+  // Couleur des meubles : seulement dans une pièce (sur le plan complet, ça chargerait trop)
+  zone.innerHTML = planHTML(lieu.plan, { chaine, W: zone.clientWidth || 360, H: 230, rot, couleur: !accueil && cur.type === "piece" ? couleurDe : null })
     // Boussole (comme une carte) : visible quand le plan est tourné ; la toucher remet le nord en haut
     + `<button class="boussole" data-action="nord" aria-label="Remettre le nord en haut"${Math.abs(rot) < 1 ? " hidden" : ""}><svg viewBox="0 0 24 24" style="transform:rotate(${rot}deg)"><path class="b-nord" d="M12 3l4 9h-8z"/><path class="b-sud" d="M12 21l-4-9h8z"/></svg></button>`
     + `<div class="plan-outils"><button class="btn-icone petit" data-plan-edit="${lieu.id}" aria-label="Modifier le plan">${icone("pencil")}</button>
@@ -503,6 +516,7 @@ function rafraichir() {
   if ($("ecran-accueil").hidden) return;
   afficherAccueil();
   if (voileType === "fiche") { if (elements.has(voileId)) ouvrirFiche(voileId); else retour(); }
+  if (pileBoites.length) majBoites();
 }
 
 // ---------- 5. Affichage ----------
@@ -586,18 +600,21 @@ function afficherTete(cur) {
   let h;
   if (onglet !== "maison") {
     h = `<button class="btn-icone" data-action="remonter" aria-label="Retour">${icone("arrow-left")}</button><b class="t-seul">Tout</b>
-      <div class="seg">${[["objets", "Objets"], ["escalier", "Escalier"]].map(([k, n]) => `<button data-onglet="${k}" aria-pressed="${k === onglet}">${n}</button>`).join("")}</div>`;
+      <div class="seg seg-ic">${[["liste", "liste-chemin", "Liste avec l'emplacement"], ["compacte", "liste-compacte", "Liste compacte"], ["escalier", "escalier", "Escalier"]].map(([k, ic, n]) => `<button data-onglet="${k}" aria-label="${n}" title="${n}" aria-pressed="${k === modeTout()}">${icone(ic)}</button>`).join("")}</div>`;
   } else if (cur) {
-    const anc = ancetres(cur);
-    h = `<button class="btn-icone" data-action="remonter" aria-label="Remonter">${icone("arrow-left")}</button>
-      <div class="t-titre"><b data-fiche="${cur.id}">${echapper(cur.nom)}</b>
+    const anc = ancetres(cur), meuble = cur.type === "case" ? elements.get(cur.parent) : null;
+    // Case d'un meuble : le meuble en titre, la case en sous-titre bien visible (le chemin est dans la zone « Sortir » en glissant)
+    const titre = meuble
+      ? `<div class="t-titre"><b data-fiche="${meuble.id}">${echapper(meuble.nom)}</b><span class="case-titre" data-fiche="${cur.id}">${icone(icDe(cur))}${echapper(cur.nom)}</span></div>`
+      : `<div class="t-titre"><b data-fiche="${cur.id}">${echapper(cur.nom)}</b>
         <span class="t-fil">${anc.length ? anc.map(a => `<button class="fil-bout" data-dans="${a.id}">${echapper(a.nom)}</button>`).join(`<span class="sep">›</span>`)
-          : `<button class="fil-bout" data-dans="">${icone("home")}Accueil</button>`}</span></div>
+          : `<button class="fil-bout" data-dans="">${icone("home")}Accueil</button>`}</span></div>`;
+    h = `<button class="btn-icone" data-action="remonter" aria-label="Remonter">${icone("arrow-left")}</button>${titre}
       <button class="btn-icone" data-action="chercher-ici" aria-label="Chercher ici" aria-pressed="${rechercheIci}">${icone("search")}</button>
       <button class="btn-icone" data-fiche="${cur.id}" aria-label="Fiche">${icone("dots")}</button>`;
   } else {
     h = `<h1 class="logo"><img src="icones/icone.svg" alt="">Inventaire</h1>
-      <button class="btn-icone" id="btn-vues" aria-label="Tout voir">${icone("escalier")}</button>
+      <button class="btn-icone" id="btn-vues" aria-label="Tout voir">${icone("liste-chemin")}</button>
       <button class="btn-icone" data-aller="reglages" aria-label="Réglages">${icone("settings")}</button>`;
   }
   $("tete").innerHTML = h;
@@ -684,12 +701,165 @@ function afficherDans(cur) {
   majAjoutRapide(cur);
 }
 
+// ---------- Ouvrir : boîte en pop-up, case en plein écran animé (v0.9.3) ----------
+// Animations : « Complètes » = la carte grandit depuis la tuile touchée / le tiroir grandit jusqu'à l'écran ;
+// « Max » = couvercle qui s'ouvre / tiroir qui sort ; « Simples » (ou moins d'animations du téléphone) = rien.
+let sourceOuverture = null;   // rectangle de ce qu'on vient de toucher (l'animation part de là)
+const animMax = () => reglages.animations === "max" && !animationsReduites();
+function ouvrirElement(e, source) {
+  if (!e) return;
+  sourceOuverture = source?.getBoundingClientRect?.() || null;
+  if (e.type === "boite") aller("boite=" + e.id);
+  else if (!estContenant(e)) aller("fiche=" + e.id);
+  else if (e.type === "case" && source && !animationsReduites()) entrerCase(e, source);
+  else aller("dans=" + e.id);
+}
+
+// Case : « Complètes » = le tiroir grandit jusqu'à remplir l'écran ; « Max » = il sort vers soi, puis l'écran glisse de la droite
+let glissePlein = false;
+function entrerCase(e, source) {
+  const r = source.getBoundingClientRect();
+  if (animMax()) {
+    source.style.zIndex = 3;
+    source.animate([{ transform: "none" }, { transform: "translateY(6px) scale(1.3)", boxShadow: "0 14px 24px rgba(0,0,0,.3)" }],
+      { duration: 210, easing: "cubic-bezier(.2,1.3,.4,1)", fill: "forwards" }).finished.then(() => { glissePlein = true; aller("dans=" + e.id); });
+    return;
+  }
+  const z = document.createElement("div");
+  z.className = "zoom-case";
+  z.innerHTML = `<b>${echapper(e.nom)}</b>`;
+  Object.assign(z.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+  document.body.appendChild(z);
+  z.animate([{ left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", borderRadius: "4px" },
+    { left: "0px", top: "0px", width: innerWidth + "px", height: innerHeight + "px", borderRadius: "0px" }],
+    { duration: 300, easing: "cubic-bezier(.3,.8,.3,1)", fill: "forwards" }).finished.then(() => {
+    aller("dans=" + e.id);
+    z.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 170, fill: "forwards" }).finished.then(() => z.remove());
+  });
+}
+// Retour d'une case vers son meuble (« Complètes ») : l'écran se rétrécit vers la case
+function sortirCase(caseId) {
+  if (animationsReduites() || animMax()) return;
+  const cible = document.querySelector(`.vf [data-lien="${caseId}"]`) || document.querySelector(`#liste [data-id="${caseId}"]`);
+  if (!cible) return;
+  const r = cible.getBoundingClientRect(), z = document.createElement("div");
+  z.className = "zoom-case";
+  Object.assign(z.style, { left: "0px", top: "0px", width: innerWidth + "px", height: innerHeight + "px" });
+  document.body.appendChild(z);
+  z.animate([{ left: "0px", top: "0px", width: innerWidth + "px", height: innerHeight + "px", opacity: .9 },
+    { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", opacity: .15 }],
+    { duration: 260, easing: "cubic-bezier(.5,0,.6,1)", fill: "forwards" }).finished.then(() => z.remove());
+}
+
+// Boîtes : pop-ups empilés (une boîte dans la boîte s'ouvre par-dessus). Adresse #boite=ID, la pile est gardée ici.
+let pileBoites = [];   // [{ id, depuis: rectangle de départ }]
+function afficherPileBoites(id) {
+  if (!elements.has(id)) { fermerBoites(true); return; }
+  const i = pileBoites.findIndex(b => b.id === id);
+  if (i >= 0) { majBoites(pileBoites.splice(i + 1)); return; }   // retour vers une boîte déjà ouverte
+  const haut = pileBoites.at(-1);
+  const partis = haut && !descendants(haut.id).includes(id) ? pileBoites.splice(0) : [];   // une autre boîte : nouvelle pile
+  pileBoites.push({ id, depuis: sourceOuverture });
+  sourceOuverture = null;
+  majBoites(partis, true);
+}
+function fermerBoites(vite) {
+  if (!pileBoites.length && $("boites").hidden) return;
+  const partis = vite ? [] : pileBoites.slice();
+  pileBoites = [];
+  majBoites(partis);
+}
+function majBoites(partis = [], nouvelle = false) {
+  const couche = $("boites"), fond = couche.querySelector(".pb-fond");
+  partis.forEach(p => fermerCarte(couche.querySelector(`.pb[data-boite="${p.id}"]:not(.part)`), p.depuis));
+  pileBoites = pileBoites.filter(b => elements.has(b.id));
+  if (!pileBoites.length) {
+    fond.classList.remove("on");
+    const fin = () => { if (!pileBoites.length) { couche.hidden = true; couche.querySelectorAll(".pb").forEach(c => c.remove()); } };
+    partis.length && !animationsReduites() ? setTimeout(fin, 260) : fin();
+    return;
+  }
+  couche.hidden = false;
+  requestAnimationFrame(() => fond.classList.add("on"));
+  couche.querySelectorAll(".pb:not(.part)").forEach(c => { if (!pileBoites.some(b => b.id === c.dataset.boite)) c.remove(); });
+  pileBoites.forEach((b, i) => {
+    let c = couche.querySelector(`.pb[data-boite="${b.id}"]:not(.part)`);
+    const neuve = !c;
+    if (neuve) { c = document.createElement("div"); c.className = "pb"; c.dataset.boite = b.id; couche.appendChild(c); }
+    remplirCarte(c, b.id, i);
+    c.classList.toggle("dessous", i < pileBoites.length - 1);
+    if (neuve && nouvelle) animerCarte(c, b.depuis);
+  });
+  // Lâcher un objet sur le fond = le ranger dans ce qui est en dessous (boîte d'avant, ou l'écran ouvert)
+  fond.dataset.depot = pileBoites.length > 1 ? pileBoites.at(-2).id : dansId;
+}
+function remplirCarte(c, id, niveau) {
+  const e = elements.get(id), kids = enfants(id);
+  if (!c.firstChild) c.innerHTML = `<div class="pb-tete"></div><div class="pb-corps"></div>
+    <form class="pb-ajout" autocomplete="off"><input class="pb-nom" maxlength="80" enterkeyhint="send" aria-label="Nom"><button type="submit" class="btn-icone ar-ok" aria-label="Ajouter">${icone("plus")}</button></form>`;
+  c.style.setProperty("--niv", niveau);
+  c.querySelector(".pb-tete").innerHTML = `${niveau ? `<button class="btn-icone" data-pb="retour" aria-label="Retour">${icone("arrow-left")}</button>` : ""}${vignette(e)}
+    <b data-fiche="${id}">${echapper(e.nom)}</b>
+    <button class="btn-icone" data-pb="plein" aria-label="Plein écran">${icone("maximize")}</button>
+    <button class="btn-icone" data-fiche="${id}" aria-label="Fiche">${icone("dots")}</button>
+    <button class="btn-icone" data-pb="fermer" aria-label="Fermer">${icone("x")}</button>`;
+  c.querySelector(".pb-corps").innerHTML = (e.sertA ? `<p class="sert">${echapper(e.sertA)}</p>` : "")
+    + `<div class="pb-liste objets" data-depot="${id}">${kids.length ? kids.map(k => ligneHTML(k)).join("") : `<div class="vide">Vide</div>`}</div>`;
+  c.querySelector(".pb-nom").placeholder = `Ajouter dans ${e.nom}`;
+}
+function animerCarte(c, depuis) {
+  if (animationsReduites()) return;
+  if (animMax()) {
+    // Une petite boîte apparaît, son couvercle bascule, le contenu en sort
+    c.style.visibility = "hidden";
+    const k = document.createElement("div");
+    k.className = "pb-carton";
+    k.innerHTML = `<svg viewBox="0 0 160 120"><rect class="corps" x="8" y="40" width="144" height="76" rx="4"/><path class="couv" d="M2 26h156v16H2z"/></svg>`;
+    $("boites").appendChild(k);
+    k.animate([{ transform: "scale(.4) translateY(40px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 150, easing: "cubic-bezier(.2,.9,.3,1.2)" }).finished
+      .then(() => k.querySelector(".couv").animate([{ transform: "none" }, { transform: "rotate(-112deg)" }], { duration: 190, easing: "cubic-bezier(.3,1.4,.5,1)", fill: "forwards" }).finished)
+      .then(() => {
+        c.style.visibility = "";
+        k.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: "forwards" }).finished.then(() => k.remove());
+        c.animate([{ transform: "translateY(110px) scale(.55)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 180, easing: "cubic-bezier(.2,.9,.3,1.1)" });
+      });
+    return;
+  }
+  const p = c.getBoundingClientRect();
+  const de = depuis ? `translate(${depuis.left - p.left}px, ${depuis.top - p.top}px) scale(${depuis.width / p.width}, ${depuis.height / p.height})` : "scale(.92)";
+  c.animate([{ transform: de, opacity: depuis ? .6 : 0, transformOrigin: "0 0" }, { transform: "none", opacity: 1, transformOrigin: "0 0" }],
+    { duration: 320, easing: "cubic-bezier(.2,.9,.3,1.1)" });
+}
+function fermerCarte(c, depuis) {
+  if (!c) return;
+  c.classList.add("part");
+  if (animationsReduites()) { c.remove(); return; }
+  const p = c.getBoundingClientRect();
+  const vers = depuis && !animMax() ? `translate(${depuis.left - p.left}px, ${depuis.top - p.top}px) scale(${depuis.width / p.width}, ${depuis.height / p.height})` : "translateY(110px) scale(.55)";
+  c.animate([{ transform: "none", opacity: 1, transformOrigin: "0 0" }, { transform: vers, opacity: .2, transformOrigin: "0 0" }],
+    { duration: 210, easing: "cubic-bezier(.5,0,.8,.4)", fill: "forwards" }).finished.then(() => c.remove());
+}
+function ajouterDansBoite(form) {
+  const champ = form.querySelector(".pb-nom"), nom = champ.value.trim(), id = form.closest(".pb")?.dataset.boite;
+  if (!nom || !elements.has(id)) return;
+  const e = normaliser(nouvelId(), { nom, type: "objet", parent: id, historique: [], cree: Date.now() });
+  ecrire([e]);
+  champ.value = "";
+  champ.focus();
+  vibrer("succes");
+  afficherToast(`Ajouté : ${nom}`, () => effacer([e.id]));
+}
+
 // ---------- Onglet Objets : tous les objets, sans les contenants ----------
 let onglet = "maison";
 const TRIS = { piece: "Pièce", az: "A→Z", recents: "Récents", tags: "Tags" };
 const dateActivite = e => Math.max(e.cree || 0, e.historique.at(-1)?.le || 0);   // ajout ou dernier déplacement
 const texteCherche = e => simplifier([e.nom, e.sertA, ...e.tags, e.note, cheminTexte(e)].join(" "));
+// Mode de la section « Tout » : liste avec l'emplacement, liste compacte, ou escalier
+const modeTout = () => onglet === "escalier" ? "escalier" : reglages.vueTout === "compacte" ? "compacte" : "liste";
 function afficherObjets(q) {
+  const compacte = modeTout() === "compacte";
+  $("vue-onglet").classList.toggle("compacte", compacte);
   const tri = TRIS[reglages.triObjets] ? reglages.triObjets : "piece";
   $("onglet-outils").innerHTML = `<div class="seg seg-large">${Object.entries(TRIS).map(([k, n]) => `<button data-tri="${k}" aria-pressed="${k === tri}">${n}</button>`).join("")}</div>`;
   const mots = simplifier(q).split(/\s+/).filter(Boolean);
@@ -711,7 +881,7 @@ function afficherObjets(q) {
     if (tri === "piece") groupes.sort(([a], [b]) => (b === SANS) - (a === SANS));
   }
   $("vue-onglet").innerHTML = l.length
-    ? groupes.map(([t, xs]) => (t ? `<div class="groupe-titre h4">${echapper(t)}</div>` : "") + xs.map(e => ligneHTML(e, true)).join("")).join("")
+    ? groupes.map(([t, xs]) => (t ? `<div class="groupe-titre h4">${echapper(t)}</div>` : "") + xs.map(e => compacte ? ligneHTML(e, false, 0) : ligneHTML(e, true)).join("")).join("")
     : `<p class="vide">${q ? "Rien trouvé" : "Aucun objet"}</p>`;
 }
 
@@ -729,6 +899,7 @@ function afficherEscalier() {
   if (a < 0) a = ORDRE_TYPES.length - 1;
   if (a < de) [de, a] = [a, de];
   const options = sel => ORDRE_TYPES.map((t, i) => `<option value="${t}"${i === sel ? " selected" : ""}>${TYPES[t].nom}</option>`).join("");
+  $("vue-onglet").classList.remove("compacte");
   $("onglet-outils").innerHTML = `<label class="esc-choix">De<select id="esc-de">${options(de)}</select></label><label class="esc-choix">À<select id="esc-a">${options(a)}</select></label>`;
   const plies = lirePlies(), rang = e => ORDRE_TYPES.indexOf(e.type);
   // Un niveau au-dessus de « De » est sauté (ses enfants remontent), un niveau au-delà de « À » est caché
@@ -1063,10 +1234,10 @@ $("toast-annuler").addEventListener("click", () => { if (actionAnnuler) actionAn
 function deplacer(id, versId) {
   const e = elements.get(id);
   if (!e || e.parent === versId || versId === id || descendants(id).includes(versId)) return;
-  const avant = { parent: e.parent, historique: e.historique, etat: e.etat };
+  const avant = { parent: e.parent, historique: e.historique, etat: e.etat, ordre: e.ordre };
   const dest = elements.get(versId);
   // Rangé quelque part = plus « à ranger » ni « introuvable »
-  ecrire([{ ...e, parent: versId, etat: versId ? "" : e.etat, historique: [...e.historique, { de: cheminTexte(e), le: Date.now() }].slice(-MAX_HISTO) }]);
+  ecrire([{ ...e, parent: versId, ordre: null, etat: versId ? "" : e.etat, historique: [...e.historique, { de: cheminTexte(e), le: Date.now() }].slice(-MAX_HISTO) }]);
   if (versId) noterRecent(versId);
   afficherToast(`${e.nom} → ${dest ? dest.nom : "Tout en haut"}`, () => {
     const now = elements.get(id);
@@ -1099,7 +1270,7 @@ function ouvrirEndroit(id) {
   if (plan) {
     const c = cadrage(plan, chaine.map(x => x.id)), rot = lireRotation(lieu.id), ctr = centrePlan(plan);
     b0 = boiteTournee(cadrage(plan, []).box, rot, ctr); b1 = boiteTournee(c.box, rot, ctr);
-    svg = svgVue(plan, { rot, W: 340, H: 200, couleur: couleurDe }, b0, c.focus);
+    svg = svgVue(plan, { rot, W: 340, H: 200 }, b0, c.focus);
   }
   ouvrirVoile(`<div class="f-tete"><h2>${echapper(e.nom)}</h2><button class="btn-icone" data-action="fermer" aria-label="Fermer">${icone("x")}</button></div>
     <div class="f-chemin">${icone("map-pin")}<span>${echapper(cheminTexte(e) || "Tout en haut")}</span></div>
@@ -1260,7 +1431,7 @@ document.addEventListener("click", ev => {
       }
       else if (a === "ouvrir") {
         const e = elements.get(voileId);
-        if (estContenant(e)) remplacer("dans=" + e.id);
+        if (estContenant(e)) ouvrirElement(e, null);
         else { aSurligner = e.id; $("recherche").value = ""; remplacer(e.parent ? "dans=" + e.parent : ""); }
       }
       else if (a === "photo") $("f-fichier").click();
@@ -1295,7 +1466,7 @@ document.addEventListener("click", ev => {
     }
     if ((b = el("[data-ouvrir-k]"))) {   // une puce « Contient » de la fiche
       const k = elements.get(b.dataset.ouvrirK);
-      if (k) { $("recherche").value = ""; remplacer(estContenant(k) ? "dans=" + k.id : "fiche=" + k.id); }
+      if (k) { $("recherche").value = ""; ouvrirElement(k, b); }
       return;
     }
     if ((b = el("[data-vers]"))) { $("recherche").value = ""; remplacer("dans=" + b.dataset.vers); return; }
@@ -1321,8 +1492,8 @@ document.addEventListener("click", ev => {
   if (t.closest("#btn-vues")) { naviguer(reglages.vueTout === "escalier" ? "escalier" : "objets"); window.scrollTo(0, 0); return; }
   if ((b = el("[data-onglet]"))) {
     const k = b.dataset.onglet;
-    changerReglage("vueTout", k);
-    remplacer(k);
+    changerReglage("vueTout", k);   // liste (avec l'emplacement) / compacte / escalier : retenu sur cet appareil
+    remplacer(k === "escalier" ? "escalier" : "objets");
     window.scrollTo(0, 0);
     return;
   }
@@ -1350,25 +1521,34 @@ document.addEventListener("click", ev => {
   if ((b = el("[data-tri]"))) { changerReglage("triObjets", b.dataset.tri); afficherAccueil(); return; }
   if ((b = el("[data-plier]"))) { plier(b.dataset.plier); afficherAccueil(); return; }
   if ((b = el("[data-filtre]"))) { filtre = filtre === b.dataset.filtre ? "" : b.dataset.filtre; afficherAccueil(); return; }
+  // Pop-up des boîtes
+  if ((b = el("[data-pb]"))) {
+    const a = b.dataset.pb, haut = pileBoites.at(-1)?.id;
+    if (a === "retour") retour();
+    else if (a === "fermer") naviguer(COUCHES.includes(cleDe(hashSous)) ? "" : hashSous);
+    else if (a === "plein" && haut) { fermerBoites(true); aller("dans=" + haut); }
+    return;
+  }
+  if (t.classList.contains("pb-fond")) { naviguer(COUCHES.includes(cleDe(hashSous)) ? "" : hashSous); return; }
   if ((b = el("[data-dans]"))) { $("recherche").value = ""; b.dataset.dans ? aller("dans=" + b.dataset.dans) : remplacer(""); return; }
   if ((b = el("[data-fiche]"))) { aller("fiche=" + b.dataset.fiche); return; }
   if ((b = el("[data-plan-edit]"))) { aller("plan=" + b.dataset.planEdit); return; }
   // Vue de face
   if ((b = el("[data-ouvre]"))) {
     const e = elements.get(b.dataset.ouvre);
-    if (e) estContenant(e) ? aller("dans=" + e.id) : aller("fiche=" + e.id);
+    ouvrirElement(e, b);
     return;
   }
   if ((b = el("[data-vue-edit]"))) { aller("vue=" + b.dataset.vueEdit); return; }
   if ((b = el(".vf [data-lien]"))) {   // case reliée de la vue de face : l'ouvrir
     const e = elements.get(b.dataset.lien);
-    if (e) estContenant(e) ? aller("dans=" + e.id) : aller("fiche=" + e.id);
+    ouvrirElement(e, b);
     return;
   }
   if (el("[data-action='plan-replier']")) { changerReglage("planReplie", !reglages.planReplie); afficherAccueil(); return; }
   if ((b = el(".plan-vue [data-lien]"))) {
     const e = elements.get(b.dataset.lien);
-    if (e) estContenant(e) ? aller("dans=" + e.id) : aller("fiche=" + e.id);
+    ouvrirElement(e, b);
     return;
   }
   if (el("[data-action='tout-montrer']")) { toutMontrer = !toutMontrer; vibrer("tic"); afficherAccueil(); return; }
@@ -1378,7 +1558,7 @@ document.addEventListener("click", ev => {
     const e = elements.get(b.dataset.id);
     if (!e) return;
     const enRecherche = !!$("recherche").value.trim();
-    if (estContenant(e) && !enRecherche) aller("dans=" + e.id);
+    if (estContenant(e) && !enRecherche) ouvrirElement(e, b);
     else aller("fiche=" + e.id);
   }
 }, true);
@@ -1387,6 +1567,7 @@ document.addEventListener("submit", ev => {
   ev.preventDefault();
   if (ev.target.id === "form") enregistrerFormulaire(false);
   else if (ev.target.id === "ajout-rapide") { ajouterRapide(); $("ar-nom").focus(); }
+  else if (ev.target.classList.contains("pb-ajout")) ajouterDansBoite(ev.target);
 });
 $("ar-type").addEventListener("change", majBarreAjout);
 $("ar-fichier").addEventListener("change", async ev => {
@@ -1417,7 +1598,7 @@ document.addEventListener("change", async ev => {
 });
 $("effacer-recherche").addEventListener("click", () => { $("recherche").value = ""; afficherAccueil(); $("recherche").focus(); });
 document.addEventListener("keydown", ev => {
-  if (ev.key === "Escape" && !$("voile").hidden) retour();
+  if (ev.key === "Escape" && (!$("voile").hidden || pileBoites.length)) retour();
   // Entrée dans le nom = enregistrer (pas de saut à la ligne inutile)
   if (ev.key === "Enter" && ev.target.id === "f-nom") { ev.preventDefault(); enregistrerFormulaire(false); }
 });
@@ -1427,154 +1608,221 @@ $("ouvrir-notes").addEventListener("click", () => {
   NotesIdees.ouvrir(donnees.idees, texte => { donnees.idees = texte; sauverDonnees(); });
 });
 
-// ---------- 7. Glisser un objet vers un autre endroit ----------
-// Téléphone : appui long (0,4 s) puis glisser. PC : glisser direct à la souris.
-// Au doigt on écoute les événements « touch » (et pas « pointer ») : Chrome Android peut
-// interrompre un geste « pointer » (appui long natif, début de défilement) et l'objet retombait.
-// Avec « touch », bloquer touchmove une fois l'objet attrapé suffit à garder la main.
-// Seule une étiquette (icône + nom) suit le doigt. Rester 1 s immobile sur un endroit (fil d'Ariane,
-// contenant, pièce du plan, case) l'ouvre sans lâcher (un rond se remplit) ; bouger annule.
+// ---------- 7. Glisser : réordonner ou ranger ailleurs (v0.9.3) ----------
+// Téléphone : appui long (0,4 s) puis glisser. PC : glisser direct à la souris. Une étiquette suit le doigt.
+// - Dans la même liste : les autres s'écartent en douceur ; lâcher = nouvel ordre (champ « ordre », synchronisé).
+// - Rester ½ s au centre d'un contenant : il s'allume (lâcher = ranger dedans) ; encore 0,7 s : il s'ouvre.
+// - Zone « Sortir » en haut : le contenant au-dessus et les étages plus haut, en grosses cibles.
+// - Pop-up d'une boîte : lâcher hors de la carte = dans le contenant d'en dessous.
+// Au doigt : événements « touch » (Chrome Android interrompt les gestes « pointer »), écoutés sur l'élément
+// touché lui-même. Piège corrigé : quand un autre endroit s'ouvrait en route, l'élément touché quittait la page,
+// la fin du geste n'arrivait plus au document, le glisser restait « coincé » et bloquait le défilement.
 let glisse = null;
-const OUVRIR_APRES = 1000;
+const PRENDRE_APRES = 400, DEDANS_APRES = 500, OUVRIR_APRES = 700;
+const SEL_ITEM = ".ligne, .tuile";
 function brancherGlisser(zone) {
-  // --- Doigt ---
   zone.addEventListener("touchstart", ev => {
-    if (ev.touches.length !== 1 || glisse) return;
-    const ligne = ev.target.closest(".ligne, .tuile");
-    if (!ligne || ev.target.closest("[data-plier]")) return;
-    if (zone === $("liste") && $("recherche").value.trim()) return;
-    const t0 = ev.touches[0], depart = { x: t0.clientX, y: t0.clientY }, id = t0.identifier;
-    const minuteur = setTimeout(() => attraper(ligne, depart, id), 400);
+    if (ev.touches.length !== 1) return;
+    if (glisse) finirGlisse(false);   // filet de sécurité : un glisser resté ouvert
+    const ligne = ev.target.closest(SEL_ITEM);
+    if (!ligne || ev.target.closest("[data-plier]") || $("recherche").value.trim()) return;
+    const el = ev.target, t0 = ev.touches[0], depart = { x: t0.clientX, y: t0.clientY }, id = t0.identifier;
+    const minuteur = setTimeout(() => attraper(ligne, depart), PRENDRE_APRES);
     const trouver = e => [...e.changedTouches].find(t => t.identifier === id);
     const bouger = e => {
       const t = trouver(e);
       if (!t) return;
       if (!glisse) {   // avant l'appui long : un doigt qui bouge = défilement normal
-        if (Math.hypot(t.clientX - depart.x, t.clientY - depart.y) > 10) { clearTimeout(minuteur); finir(); }
+        if (Math.hypot(t.clientX - depart.x, t.clientY - depart.y) > 10) { clearTimeout(minuteur); retirer(); }
         return;
       }
       e.preventDefault();
-      suivreGlisse({ clientX: t.clientX, clientY: t.clientY });
+      suivreGlisse(t.clientX, t.clientY);
     };
     const lacher = e => {
       if (!trouver(e)) return;
-      clearTimeout(minuteur); finir();
-      if (glisse) { e.preventDefault(); lacherGlisse(e.type === "touchend"); }
+      clearTimeout(minuteur); retirer();
+      if (glisse) { e.preventDefault(); finirGlisse(e.type === "touchend"); }
     };
-    const finir = () => {
-      document.removeEventListener("touchmove", bouger);
-      document.removeEventListener("touchend", lacher);
-      document.removeEventListener("touchcancel", lacher);
+    const retirer = () => {
+      el.removeEventListener("touchmove", bouger);
+      el.removeEventListener("touchend", lacher);
+      el.removeEventListener("touchcancel", lacher);
     };
-    document.addEventListener("touchmove", bouger, { passive: false });
-    document.addEventListener("touchend", lacher, { passive: false });
-    document.addEventListener("touchcancel", lacher);
+    el.addEventListener("touchmove", bouger, { passive: false });
+    el.addEventListener("touchend", lacher, { passive: false });
+    el.addEventListener("touchcancel", lacher);
   }, { passive: true });
-  // --- Souris (PC) : glisser dès que la souris bouge, bouton enfoncé ---
   zone.addEventListener("pointerdown", ev => {
     if (ev.pointerType !== "mouse" || ev.button > 0 || glisse) return;
-    const ligne = ev.target.closest(".ligne, .tuile");
-    if (!ligne || ev.target.closest("[data-plier]")) return;
-    if (zone === $("liste") && $("recherche").value.trim()) return;
+    const ligne = ev.target.closest(SEL_ITEM);
+    if (!ligne || ev.target.closest("[data-plier]") || $("recherche").value.trim()) return;
     const depart = { x: ev.clientX, y: ev.clientY };
     const bouger = e => {
-      if (!glisse) { if (Math.hypot(e.clientX - depart.x, e.clientY - depart.y) > 8) attraper(ligne, depart, "souris"); else return; }
-      suivreGlisse(e);
+      if (!glisse) { if (Math.hypot(e.clientX - depart.x, e.clientY - depart.y) > 8) attraper(ligne, depart); else return; }
+      suivreGlisse(e.clientX, e.clientY);
     };
     const lacher = e => {
       document.removeEventListener("pointermove", bouger);
       document.removeEventListener("pointerup", lacher);
-      if (glisse) lacherGlisse(e.type === "pointerup");
+      if (glisse) finirGlisse(e.type === "pointerup");
     };
     document.addEventListener("pointermove", bouger);
     document.addEventListener("pointerup", lacher);
   });
   // Appui long : pas de menu du téléphone ni de sélection de texte sur les lignes
-  zone.addEventListener("contextmenu", ev => { if (ev.target.closest(".ligne, .tuile")) ev.preventDefault(); });
+  zone.addEventListener("contextmenu", ev => { if (ev.target.closest(SEL_ITEM)) ev.preventDefault(); });
 }
 brancherGlisser($("liste"));
 brancherGlisser($("vue-onglet"));
+brancherGlisser($("boites"));
 
-function attraper(ligne, depart, doigt) {
+function attraper(ligne, depart) {
   const e = elements.get(ligne.dataset.id);
-  if (!e) return;
+  if (!e || !ligne.isConnected) return;
   const etiquette = document.createElement("div");
   etiquette.className = "etiquette";
   etiquette.innerHTML = `${vignette(e)}<span>${echapper(e.nom)}</span>`;
   document.body.appendChild(etiquette);
   ligne.classList.add("souleve");
-  glisse = { id: e.id, ligne, etiquette, x: depart.x, y: depart.y, cible: null, survol: null, minuteur: 0, doigt,
-    interdits: new Set([e.id, ...descendants(e.id)]), defile: 0 };
+  // Réordonner seulement si toute la liste a le même contenant (pas dans « Tout montrer » ni la recherche)
+  const freres = [...ligne.parentElement.children].filter(x => x.matches(SEL_ITEM));
+  const memeParent = freres.every(x => elements.get(x.dataset.id)?.parent === e.parent);
+  glisse = { id: e.id, ligne, liste: ligne.parentElement, ordre0: freres.map(x => x.dataset.id).join(), triable: memeParent && freres.length > 1,
+    etiquette, x: depart.x, y: depart.y, cible: null, dedans: "", attente: null, minuteur: 0, interdits: new Set([e.id, ...descendants(e.id)]), defile: 0 };
+  montrerSortir(e);
   placerEtiquette();
   vibrer("prise");
   defilerAuto();
 }
-// L'étiquette flotte au-dessus du doigt (sinon le doigt la cache)
-function placerEtiquette() { glisse.etiquette.style.transform = `translate(${glisse.x - 22}px, ${glisse.y - 62}px)`; }
-function suivreGlisse(e) {
+// Zone « Sortir » : le contenant au-dessus de celui où est l'objet, puis les étages plus haut
+function montrerSortir(e) {
+  const p = elements.get(e.parent);
+  if (!p) return;
+  const etages = [...ancetres(p)].reverse().slice(0, 3);
+  const z = document.createElement("div");
+  z.className = "sortir";
+  z.innerHTML = `<span class="h4">Sortir</span>` + etages.map((a, i) => `<div class="sortir-cible${i ? "" : " premier"}" data-dans="${a.id}">${icone(i ? icDe(a) : "arrow-left")}<span>${echapper(a.nom)}</span></div>`).join("")
+    + (etages.length < ancetres(p).length || !etages.length ? "" : `<div class="sortir-cible" data-dans="">${icone("home")}<span>Tout en haut</span></div>`);
+  document.body.appendChild(z);
+  glisse.sortir = z;
+}
+function placerEtiquette() { glisse.etiquette.style.transform = `translate(${glisse.x - 22}px, ${glisse.y - 62}px)`; }   // au-dessus du doigt
+function suivreGlisse(x, y) {
   const g = glisse;
-  g.x = e.clientX; g.y = e.clientY;
+  g.x = x; g.y = y;
   placerEtiquette();
-  g.defile = g.y < 70 ? -1 : g.y > innerHeight - 140 ? 1 : 0;
-  // Le doigt bouge pendant l'attente : on recommence l'attente (il faut rester immobile pour ouvrir)
-  if (g.attente && Math.hypot(g.x - g.attente.x, g.y - g.attente.y) > 16) armerSurvol(g, g.cible);
+  const surSortir = g.sortir && y < g.sortir.getBoundingClientRect().bottom + 8;
+  g.defile = surSortir ? 0 : y < 120 ? -1 : y > innerHeight - 140 ? 1 : 0;
   chercherCible();
 }
 const elementVise = c => c && (c.dataset.lien && !elements.has(c.dataset.lien) ? null : c);
 function chercherCible() {
-  const g = glisse;
-  const sous = document.elementFromPoint(g.x, g.y);
-  let c = sous && elementVise(sous.closest(".ligne") || sous.closest(".tuile") || sous.closest(".fil-bout") || sous.closest(".puce-piece") || sous.closest(".cl-tete") || sous.closest(".plan-vue [data-lien]")
-    || sous.closest(".vf-puce.contenant") || sous.closest(".vf [data-lien]"));
-  // Ailleurs sur la liste (ou sur l'en-tête de l'endroit ouvert) : ranger ici
-  if (!c && sous && (sous.closest("#liste") || sous.closest("#tete")) && !$("liste").hidden) c = $("liste");
-  const id = c ? cibleId(c) : null;
-  if (c && g.interdits.has(id)) c = null;
-  if (c === g.cible) return;
-  g.cible?.classList.remove("cible");
-  g.cible = c;
-  if (c && cibleId(c) !== (elements.get(g.id)?.parent || "")) c.classList.add("cible");
-  armerSurvol(g, c);
+  const g = glisse, sous = document.elementFromPoint(g.x, g.y);
+  if (!sous) return;
+  // 1. Réordonner : une ligne / tuile de la même liste, hors de son centre (le centre d'un contenant = « dedans »)
+  const item = sous.closest(SEL_ITEM);
+  if (item && item !== g.ligne && item.parentElement === g.liste && g.triable) {
+    const r = item.getBoundingClientRect(), tuile = item.classList.contains("tuile");
+    const vise = elements.get(item.dataset.id);
+    const centre = vise && estContenant(vise) && Math.abs(g.x - (r.left + r.width / 2)) < r.width * .25 && Math.abs(g.y - (r.top + r.height / 2)) < r.height * .3;
+    if (!centre) {
+      viser(null);
+      const avant = tuile ? g.x < r.left + r.width / 2 : g.y < r.top + r.height / 2;
+      const ref = avant ? item : item.nextElementSibling;
+      if (ref !== g.ligne && g.ligne.nextElementSibling !== ref) deplacerDOM(g.ligne, ref);
+      return;
+    }
+  }
+  // 2. Un endroit où ranger
+  let c = elementVise(sous.closest(".sortir-cible") || item || sous.closest(".fil-bout") || sous.closest(".puce-piece") || sous.closest(".cl-tete")
+    || sous.closest(".plan-vue [data-lien]") || sous.closest(".vf-puce.contenant") || sous.closest(".vf [data-lien]") || sous.closest(".pb-fond"));
+  if (c?.classList.contains("ligne") || c?.classList.contains("tuile")) { const v = elements.get(c.dataset.id); if (!v || !estContenant(v)) c = null; }
+  // 3. Ailleurs sur la liste (ou l'en-tête, ou la carte d'une boîte) : ranger ici
+  if (!c && (sous.closest("#liste") || sous.closest("#tete")) && !$("liste").hidden && $("boites").hidden) c = $("liste");
+  if (!c && sous.closest(".pb")) c = sous.closest(".pb").querySelector(".pb-liste");
+  if (c && g.interdits.has(cibleId(c))) c = null;
+  viser(c);
 }
-// Survol prolongé d'un endroit qui s'ouvre (pas la liste elle-même, pas un objet) :
-// un rond se remplit autour du doigt pendant 1 s, puis l'endroit s'ouvre.
-function armerSurvol(g, c) {
+// Une cible : la liste = tout de suite ; un contenant de la liste = ½ s immobile pour « dedans », puis 0,7 s pour l'ouvrir ;
+// une cible « endroit » (Sortir, chemin, pièce, plan, vue de face, fond d'une boîte) = tout de suite, l'ouvrir après ½ s.
+function viser(c) {
+  const g = glisse;
+  if (c === g.cible) { if (g.attente && Math.hypot(g.x - g.attente.x, g.y - g.attente.y) > 16) armer(c); return; }
+  g.cible?.classList.remove("cible");
+  g.cible = c; g.dedans = "";
+  armer(c);
+}
+function armer(c) {
+  const g = glisse;
   clearTimeout(g.minuteur);
   g.anneau?.remove(); g.anneau = null; g.attente = null;
   if (!c) return;
-  const vise = elements.get(cibleId(c));
-  const ouvrable = c !== $("liste") && (c.classList.contains("fil-bout") || (vise && estContenant(vise)));
-  if (!ouvrable) return;
+  const id = cibleId(c), dansListe = c.classList.contains("ligne") || c.classList.contains("tuile");
+  const estIci = id === (elements.get(g.id)?.parent || "");
+  if (!dansListe && !estIci) c.classList.add("cible");
+  const vise = elements.get(id);
+  const ouvrable = !c.classList.contains("liste") && !c.classList.contains("pb-liste") && !c.classList.contains("pb-fond") && (id === "" || (vise && estContenant(vise)));
+  if (!ouvrable && !dansListe) return;
   g.attente = { x: g.x, y: g.y };
-  g.anneau = document.createElement("div");
-  g.anneau.className = "anneau";
-  g.anneau.style.transform = `translate(${g.x - 28}px, ${g.y - 28}px)`;
-  g.anneau.style.animationDuration = OUVRIR_APRES + "ms";
-  document.body.appendChild(g.anneau);
-  g.minuteur = setTimeout(() => {
-    if (glisse !== g || g.cible !== c) return;
-    const dest = cibleId(c);
+  const tourner = (ms, fin) => {
+    g.anneau?.remove();
+    g.anneau = document.createElement("div");
+    g.anneau.className = "anneau";
+    g.anneau.style.transform = `translate(${g.x - 28}px, ${g.y - 28}px)`;
+    g.anneau.style.animationDuration = ms + "ms";
+    document.body.appendChild(g.anneau);
+    g.minuteur = setTimeout(() => { if (glisse === g && g.cible === c) fin(); }, ms);
+  };
+  const ouvrir = () => {
     vibrer("ouvre");
     g.anneau?.remove(); g.anneau = null; g.attente = null;
-    g.cible = null;
-    naviguer(dest ? "dans=" + dest : "");
-    setTimeout(() => { if (glisse === g) chercherCible(); }, 80);   // la page a changé sous le doigt
-  }, OUVRIR_APRES);
+    g.cible?.classList.remove("cible"); g.cible = null; g.dedans = "";
+    fermerBoites(true);
+    naviguer(id ? "dans=" + id : "");
+    // La page a changé sous le doigt : nouvelle liste, la ligne glissée n'y est plus (on ne réordonne plus)
+    g.liste = null; g.triable = false;
+    setTimeout(() => { if (glisse === g) chercherCible(); }, 80);
+  };
+  if (dansListe) tourner(DEDANS_APRES, () => { g.dedans = id; c.classList.add("cible"); vibrer("tic"); if (ouvrable) tourner(OUVRIR_APRES, ouvrir); });
+  else tourner(DEDANS_APRES, ouvrir);
+}
+// Réordonner : la ligne soulevée change de place, les autres glissent vers leur nouvelle place (FLIP)
+function deplacerDOM(noeud, ref) {
+  const autres = [...noeud.parentElement.children].filter(x => x !== noeud && x.matches(SEL_ITEM));
+  const avant = new Map(autres.map(x => [x, x.getBoundingClientRect()]));
+  noeud.parentElement.insertBefore(noeud, ref);
+  vibrer("tic");
+  if (animationsReduites()) return;
+  autres.forEach(x => {
+    const a = avant.get(x), b = x.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+    if (dx || dy) x.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 180, easing: "cubic-bezier(.2,.8,.3,1)" });
+  });
 }
 function defilerAuto() {
   if (!glisse) return;
-  if (glisse.defile) { window.scrollBy(0, glisse.defile * 10); chercherCible(); }
+  if (glisse.defile) { window.scrollBy(0, glisse.defile * 9); chercherCible(); }
   requestAnimationFrame(defilerAuto);
 }
-function lacherGlisse(ok) {
+function finirGlisse(ok) {
   const g = glisse; glisse = null;
-  clearTimeout(g.minuteur); g.anneau?.remove();
-  // (l'étiquette est retirée par poser(), après son petit vol)
+  clearTimeout(g.minuteur); g.anneau?.remove(); g.sortir?.remove();
   g.ligne.classList.remove("souleve");
   document.querySelectorAll(".souleve").forEach(x => x.classList.remove("souleve"));
-  g.cible?.classList.remove("cible", "survol");
+  g.cible?.classList.remove("cible");
   ignorerClic = true; setTimeout(() => { ignorerClic = false; }, 60);
-  if (ok && g.cible) poser(g, cibleId(g.cible)); else g.etiquette.remove();
+  // Sur une ligne / tuile sans avoir attendu « dedans » : on range dans l'endroit ouvert (la liste qui la contient)
+  const surItem = g.cible && (g.cible.classList.contains("ligne") || g.cible.classList.contains("tuile"));
+  const dest = g.dedans || (g.cible && !surItem ? cibleId(g.cible) : surItem ? g.cible.parentElement.closest("[data-depot]")?.dataset.depot ?? null : null);
+  if (ok && dest != null && dest !== (elements.get(g.id)?.parent || "")) { poser(g, dest); return; }
+  g.etiquette.remove();
+  // Nouvel ordre (même liste, même contenant) : enregistré ; sinon on remet l'affichage d'aplomb
+  const ordre = g.liste?.isConnected ? [...g.liste.children].filter(x => x.matches(SEL_ITEM)).map(x => x.dataset.id) : [];
+  if (ok && g.triable && ordre.join() !== g.ordre0) {
+    const maj = ordre.map((id, i) => elements.get(id)).filter((x, i) => x && x.ordre !== i).map(x => ({ ...x, ordre: ordre.indexOf(x.id) }));
+    if (maj.length) ecrire(maj);
+    vibrer("depot");
+  } else if (g.ordre0 && ordre.join() !== g.ordre0) rafraichir();
 }
 // L'objet « se pose » : l'étiquette file vers la destination en rapetissant, puis la ligne d'arrivée rebondit
 function poser(g, dest) {
@@ -1589,11 +1837,11 @@ function poser(g, dest) {
     { transform: `translate(${r.left + 20}px, ${r.top + r.height / 2 - 18}px) scale(.45)`, opacity: .2 }],
     { duration: 260, easing: "cubic-bezier(.5,0,.75,0)" }).finished.then(() => {
     g.etiquette.remove();
-    arrivee?.animate([{ transform: "scale(1)" }, { transform: "scale(1.035)", background: "var(--accent-doux)" }, { transform: "scale(1)" }], { duration: 320, easing: "ease-out" });
+    arrivee?.animate([{ transform: "scale(1)" }, { transform: "scale(1.035)" }, { transform: "scale(1)" }], { duration: 320, easing: "ease-out" });
   });
 }
-// Id visé : dessin du plan = son lien (pas son id de dessin) ; liste = l'endroit ouvert
-const cibleId = c => c.dataset.lien ?? c.dataset.ouvre ?? c.dataset.case ?? c.dataset.id ?? c.dataset.dans ?? c.dataset.depot;
+// Id visé : dessin du plan / vue de face = son lien ; liste = l'endroit ouvert ; fond d'une boîte = le contenant d'en dessous
+const cibleId = c => c.dataset.lien ?? c.dataset.ouvre ?? c.dataset.id ?? c.dataset.dans ?? c.dataset.depot;
 
 // ---------- Plan de l'accueil : déplacer (1 doigt, souris), zoomer et tourner (2 doigts, molette) ----------
 // Comme une carte : la rotation est libre et retenue sur ce téléphone (par lieu) ; la boussole remet le nord.
