@@ -1,5 +1,11 @@
 # Inventaire — journal des nouveautés
 
+## 0.9.5 — 2026-11-30
+Nouveau style des listes (A1).
+- Tuiles : barre de couleur gardée, nombre d’objets dedans affiché à droite. **1 colonne** par défaut ; Réglages › Apparence › Colonnes : 1 ou 2.
+- « Tout montrer » devient une petite pastille à droite du titre (« Boîtes », « Meubles »…) : chaque contenant s’ouvre en carte pleine largeur avec tout son contenu, décalé par niveau avec un trait de sa couleur. « Replier » referme.
+- Animations : les tuiles glissent et se déplient en cartes, la liste arrive en cascade, la tuile s’enfonce puis rebondit au toucher (Simples / moins d’animations du téléphone = rien).
+
 ## 0.9.4 — 2026-11-30
 - Réglages › Apparence › Ajouter : « Barre en bas » (comme avant) ou « Menu ⋯ » (pas de barre, écran plus propre ; on ajoute par ⋯ › Ajouter ici, aussi dans les pop-up des boîtes).
 - Fiche : crayon Modifier visible en haut (2 touchers au lieu de 3) ; « Ajouter ici » dans le menu ⋯ des contenants.

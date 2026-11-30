@@ -9,9 +9,10 @@
   <script>
     // Thème (auto / clair / sombre) et animations, posés AVANT l'affichage (pas de flash blanc).
     (function () {
-      var choix = "auto", anim = "completes";
-      try { var r = JSON.parse(localStorage.getItem("inv-reglages")) || {}; choix = r.theme || "auto"; anim = r.animations || "completes"; } catch (e) {}
+      var choix = "auto", anim = "completes", cols = "1";
+      try { var r = JSON.parse(localStorage.getItem("inv-reglages")) || {}; choix = r.theme || "auto"; anim = r.animations || "completes"; cols = r.colonnes || "1"; } catch (e) {}
       document.documentElement.dataset.anim = anim;
+      document.documentElement.dataset.cols = cols;
       var sombreTel = matchMedia("(prefers-color-scheme: dark)");
       function appliquer() {
         var theme = choix === "auto" ? (sombreTel.matches ? "sombre" : "clair") : choix;
@@ -87,6 +88,9 @@
           <button data-anim-choix="completes">Complètes</button>
           <button data-anim-choix="max">Max</button>
         </div>
+      </div>
+      <div class="reg"><span>Colonnes</span>
+        <div class="seg"><button data-cols-choix="1">1</button><button data-cols-choix="2">2</button></div>
       </div>
       <div class="reg"><span>Vibrations</span>
         <div class="seg"><button data-vib-choix="oui">Oui</button><button data-vib-choix="non">Non</button></div>

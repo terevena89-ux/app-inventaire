@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.9.4";
+const VERSION = "v0.9.5";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -364,8 +364,11 @@ function router() {
     const caseQuittee = elements.get(avant)?.type === "case" && elements.get(avant).parent === dansId ? avant : "";
     glissePlein = false;
     if (caseQuittee) requestAnimationFrame(() => sortirCase(caseQuittee));
-    requestAnimationFrame(() => ["tete", "plan", "facade", "liste"].forEach(i => $(i).animate(
-      [{ transform: `translateX(${dx}px)`, opacity: .35 }, { transform: "none", opacity: 1 }], { duration: 220, easing: "cubic-bezier(.2,.8,.3,1)" })));
+    requestAnimationFrame(() => {
+      ["tete", "plan", "facade", "liste"].forEach(i => $(i).animate(
+        [{ transform: `translateX(${dx}px)`, opacity: .35 }, { transform: "none", opacity: 1 }], { duration: 220, easing: "cubic-bezier(.2,.8,.3,1)" }));
+      cascadeListe();
+    });
   }
   // Onglet du bas : #objets / #escalier ; un endroit ouvert = onglet Maison ; une fiche garde l'onglet en cours
   if (cle === "objets" || cle === "escalier") onglet = cle;
@@ -541,13 +544,26 @@ function ligneHTML(e, avecChemin, niv) {
     <div class="l-txt"><span class="l-nom"><span class="l-n">${echapper(e.nom)}</span>${qteHTML(e)}${pastillesHTML(e)}</span>${sous ? `<span class="l-sous${avecChemin ? " chemin" : ""}">${avecChemin ? icone("map-pin") : ""}${echapper(sous)}</span>` : ""}</div>
     ${cont && !avecChemin ? icone("chevron-right") : ""}</div>`;
 }
-// Tuile d'un contenant : nom et « sert à » seulement (le contenu se voit en l'ouvrant ou avec « Tout montrer »)
+// Tuile d'un contenant : nom, « sert à », nombre d'objets dedans (v0.9.5, style A1).
+// data-k = clé commune tuile / carte ouverte / ligne, pour que l'animation fasse glisser l'une vers l'autre.
+const nbObjets = id => enfants(id).reduce((n, x) => n + (estContenant(x) ? nbObjets(x.id) : 1), 0);
+const nbHTML = e => { const n = nbObjets(e.id); return n ? `<span class="t-nb">${n} objet${n > 1 ? "s" : ""}</span>` : enfants(e.id).length ? "" : `<span class="t-nb">Vide</span>`; };
 function tuileHTML(e) {
-  return `<div class="tuile${e.couleur ? " coul-" + e.couleur : ""}" data-id="${e.id}">
+  return `<div class="tuile${e.couleur ? " coul-" + e.couleur : ""}" data-id="${e.id}" data-k="${e.id}">
     <div class="t-haut">${vignette(e)}<b class="t-nom">${echapper(e.nom)}${qteHTML(e)}</b></div>
     ${e.etat || e.mobile ? `<span class="t-pastilles">${pastillesHTML(e)}</span>` : ""}
-    ${e.sertA ? `<span class="t-sert">${echapper(e.sertA)}</span>` : ""}
+    ${e.sertA ? `<span class="t-sert">${echapper(e.sertA)}</span>` : ""}${nbHTML(e)}
   </div>`;
+}
+// « Tout montrer » : le contenant devient une carte pleine largeur avec tout son contenu, décalé par niveau.
+// Chaque ligne porte la couleur de son contenant (trait-guide à gauche).
+function boiteHTML(e) {
+  const dedans = (p, n) => enfants(p.id).flatMap(x => [
+    ligneHTML(x, false, 0).replace('class="ligne', `data-k="${x.id}" style="--n:${n}" class="ligne b-ligne${p.couleur ? " coul-" + p.couleur : ""}`),
+    ...dedans(x, n + 1)]);
+  return `<div class="boite${e.couleur ? " coul-" + e.couleur : ""}" data-k="${e.id}">
+    <div class="b-tete" data-id="${e.id}">${vignette(e)}<span class="b-nom"><b>${echapper(e.nom)}${qteHTML(e)}</b>${e.sertA ? `<span>${echapper(e.sertA)}</span>` : ""}</span>${nbHTML(e)}</div>
+    ${dedans(e, 1).join("")}</div>`;
 }
 // Puces-filtres sous la recherche (seulement s'il y a quelque chose à montrer)
 let filtre = "";
@@ -688,17 +704,52 @@ function afficherDans(cur) {
   else if (cur.type === "lieu" || cur.type === "piece") afficherPlan(cur, false);
   const kids = enfants(cur.id), conts = kids.filter(estContenant), objs = kids.filter(e => !estContenant(e));
   const aDeplier = conts.some(e => enfants(e.id).length);
-  const arbre = (id, niv) => enfants(id).flatMap(e => [ligneHTML(e, false, niv), ...arbre(e.id, niv + 1)]);
   let html = cur.sertA ? `<p class="sert">${echapper(cur.sertA)}</p>` : "";
-  if (aDeplier) html += `<button class="plus-details tout-montrer" data-action="tout-montrer" aria-expanded="${toutMontrer}"><span><span>${toutMontrer ? "Replier" : "Tout montrer"}</span>${icone("chevron-down")}</span></button>`;
   if (!kids.length) html += `<div class="vide">Vide</div>`;
-  else if (aDeplier && toutMontrer) html += `<div class="objets">${arbre(cur.id, 0).join("")}</div>`;
-  else {
-    if (conts.length) html += `<div class="tuiles">${conts.map(tuileHTML).join("")}</div>`;
-    if (objs.length) html += (conts.length ? `<div class="groupe-titre h4">Objets</div>` : "") + `<div class="objets">${objs.map(e => ligneHTML(e)).join("")}</div>`;
+  if (conts.length) {
+    // Titre selon ce qu'il y a (« Boîtes », « Meubles »… ou « Rangements » si mélangé) + bouton Tout montrer à droite
+    const types = new Set(conts.map(e => e.type)), t = types.size === 1 ? [...types][0] : "";
+    const titre = !t ? "Rangements" : t === "lieu" ? "Lieux" : TYPES[t].nom + "s";
+    if (aDeplier || objs.length) html += `<div class="rang"><span class="h4">${titre}</span>${aDeplier
+      ? `<button class="chip" data-action="tout-montrer" aria-pressed="${toutMontrer}">${toutMontrer ? "Replier" : "Tout montrer"}${icone("chevron-down")}</button>` : ""}</div>`;
+    html += `<div class="tuiles">${conts.map(e => toutMontrer && enfants(e.id).length ? boiteHTML(e) : tuileHTML(e)).join("")}</div>`;
   }
+  if (objs.length) html += (conts.length ? `<div class="groupe-titre h4">Objets</div>` : "") + `<div class="objets" data-k="objets">${objs.map(e => ligneHTML(e).replace('class="ligne', `data-k="${e.id}" class="ligne`)).join("")}</div>`;
   $("liste").innerHTML = html;
   if (reglages.ajout !== "menu") majAjoutRapide(cur);   // réglage « Ajouter » : barre en bas, ou seulement par le menu ⋯
+}
+
+// FLIP (v0.9.5) : on note la place de chaque morceau [data-k], on redessine, puis chacun glisse de l'ancienne
+// place à la nouvelle. Ce qui grandit (tuile → carte) se dévoile par un masque ; ce qui est nouveau arrive en cascade.
+// Un enfant retire le déplacement de son parent, sinon il bougerait deux fois.
+function rendreAnime(redessiner) {
+  if (animationsReduites()) { redessiner(); return; }
+  const avant = new Map([...$("liste").querySelectorAll("[data-k]")].map(n => [n.dataset.k, n.getBoundingClientRect()]));
+  redessiner();
+  const deltas = new Map(); let i = 0;
+  $("liste").querySelectorAll("[data-k]").forEach(n => {
+    const r0 = avant.get(n.dataset.k), r = n.getBoundingClientRect();
+    const p = n.parentElement.closest("[data-k]"), dp = (p && deltas.get(p)) || [0, 0];
+    if (!r0) {
+      deltas.set(n, [0, 0]);
+      n.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], { duration: 280, delay: 110 + Math.min(i++, 14) * 22, easing: "ease-out", fill: "backwards" });
+      return;
+    }
+    const dx = r0.left - r.left, dy = r0.top - r.top;
+    deltas.set(n, [dx, dy]);
+    const de = { transform: `translate(${dx - dp[0]}px, ${dy - dp[1]}px)` }, a = { transform: "none" };
+    if (r.width > r0.width + 2 || r.height > r0.height + 2) {
+      de.clipPath = `inset(0 ${Math.max(0, r.width - r0.width)}px ${Math.max(0, r.height - r0.height)}px 0 round 12px)`;
+      a.clipPath = "inset(0 0 0 0 round 12px)";
+    }
+    if (dx || dy || de.clipPath) n.animate([de, a], { duration: 400, easing: "cubic-bezier(.2,.8,.2,1)" });
+  });
+}
+// Arrivée dans un endroit : les morceaux de la liste montent en cascade
+function cascadeListe() {
+  if (animationsReduites()) return;
+  [...$("liste").querySelectorAll(":scope > .rang, :scope > .groupe-titre, .tuiles > *, .objets > .ligne")].slice(0, 16).forEach((n, i) =>
+    n.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 340, delay: 40 + i * 35, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }));
 }
 
 // ---------- Ouvrir : boîte en pop-up, case en plein écran animé (v0.9.3) ----------
@@ -1179,6 +1230,7 @@ function afficherReglages() {
   $("version").textContent = VERSION;
   $("theme-actuel").textContent = NOMS_THEME[reglages.theme] || "Auto";
   document.querySelectorAll("[data-anim-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.animChoix === reglages.animations));
+  document.querySelectorAll("[data-cols-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.colsChoix === (reglages.colonnes || "1")));
   document.querySelectorAll("[data-ajout-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.ajoutChoix === (reglages.ajout === "menu" ? "menu" : "facile")));
   document.querySelectorAll("[data-vib-choix]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.vibChoix === "oui") === String(reglages.vibrations !== false)));
   $("btn-deconnexion").hidden = MODE_DEMO;
@@ -1383,6 +1435,7 @@ document.addEventListener("click", ev => {
   if ((b = el("[data-theme-choix]"))) { changerReglage("theme", b.dataset.themeChoix); window.appliquerTheme(b.dataset.themeChoix); afficherTheme(); return; }
   if ((b = el("[data-ajout-choix]"))) { changerReglage("ajout", b.dataset.ajoutChoix); afficherReglages(); return; }
   if ((b = el("[data-vib-choix]"))) { changerReglage("vibrations", b.dataset.vibChoix === "oui"); afficherReglages(); vibrer("succes"); return; }
+  if ((b = el("[data-cols-choix]"))) { changerReglage("colonnes", b.dataset.colsChoix); document.documentElement.dataset.cols = b.dataset.colsChoix; afficherReglages(); return; }
   if ((b = el("[data-anim-choix]"))) { changerReglage("animations", b.dataset.animChoix); document.documentElement.dataset.anim = b.dataset.animChoix; afficherReglages(); return; }
   if (t === $("ecran-reglages") || t === $("ecran-theme") || t === $("ecran-archive")) { naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : ""); return; }
   if ((b = el("[data-restaurer]"))) { restaurer(b.dataset.restaurer); return; }
@@ -1556,7 +1609,8 @@ document.addEventListener("click", ev => {
     ouvrirElement(e, b);
     return;
   }
-  if (el("[data-action='tout-montrer']")) { toutMontrer = !toutMontrer; vibrer("tic"); afficherAccueil(); return; }
+  if (el("[data-action='tout-montrer']")) { toutMontrer = !toutMontrer; vibrer("tic"); rendreAnime(afficherAccueil); return; }
+  if ((b = el(".b-tete"))) { ouvrirElement(elements.get(b.dataset.id), b); return; }
   if (t.closest("#ar-photo")) { $("ar-fichier").click(); return; }
   if (el("[data-action='ajouter-popup']")) { typeAjout = "objet"; aller("ajouter="); return; }
   if ((b = el(".ligne, .tuile"))) {
@@ -1740,7 +1794,7 @@ function chercherCible() {
     }
   }
   // 2. Un endroit où ranger
-  let c = elementVise(sous.closest(".sortir-cible") || item || sous.closest(".fil-bout") || sous.closest(".puce-piece") || sous.closest(".cl-tete")
+  let c = elementVise(sous.closest(".sortir-cible") || item || sous.closest(".b-tete") ||sous.closest(".fil-bout") || sous.closest(".puce-piece") || sous.closest(".cl-tete")
     || sous.closest(".plan-vue [data-lien]") || sous.closest(".vf-puce.contenant") || sous.closest(".vf [data-lien]") || sous.closest(".pb-fond"));
   if (c?.classList.contains("ligne") || c?.classList.contains("tuile")) { const v = elements.get(c.dataset.id); if (!v || !estContenant(v)) c = null; }
   // 3. Ailleurs sur la liste (ou l'en-tête, ou la carte d'une boîte) : ranger ici

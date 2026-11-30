@@ -1,6 +1,6 @@
 // Service worker : garde une copie de l'appli pour l'ouvrir sans réseau, et la met à jour.
 // À CHAQUE NOUVELLE VERSION : changer le numéro ci-dessous.
-const CACHE = "inventaire-v0.9.4";
+const CACHE = "inventaire-v0.9.5";
 
 const FICHIERS = [
   "./", "index.html", "style.css", "app.js", "plan.js", "vue.js", "relier.js", "champs-mobile.js", "notes-idees.js", "excel-style.js", "firebase-config.js",
