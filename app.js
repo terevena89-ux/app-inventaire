@@ -16,11 +16,12 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { ajouterFeuille, telechargerClasseur, lireClasseur, chargerExcelJS } from "./excel-style.js";
-import { normaliserPlan, planVide, vueHTML, ouvrirEditeur, fermerEditeur, editeurOuvert, cadrage, svgVue, boiteTournee, centrePlan } from "./plan.js";
+import { normaliserPlan, planVide, vueHTML as planHTML, ouvrirEditeur, fermerEditeur, editeurOuvert, cadrage, svgVue, boiteTournee, centrePlan } from "./plan.js";
+import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEditeurVue, editeurVueOuvert, morceaux, liensVue, sansLien } from "./vue.js";
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.9.0";
+const VERSION = "v0.9.1";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -67,14 +68,13 @@ function normaliser(id, d) {
     parent: String(d.parent || ""),
     note: String(d.note || ""),
     sertA: String(d.sertA || "").trim().slice(0, 120),   // v0.9 : à quoi sert un contenant (« affaires de rando »)
-    croquis: normaliserCroquis(d.croquis),                // v0.9 : dessin libre à la main
     tags: Array.isArray(d.tags) ? [...new Set(d.tags.map(t => String(t).trim()).filter(Boolean))] : [],
     photo: typeof d.photo === "string" && d.photo.startsWith("data:image/") ? d.photo : "",
     historique: Array.isArray(d.historique)
       ? d.historique.filter(h => h && typeof h.de === "string").map(h => ({ de: h.de, le: Number(h.le) || 0 })).slice(-MAX_HISTO) : [],
     cree: Number(d.cree) || 0,
     plan: normaliserPlan(d.plan),        // seulement pour un lieu (plan.js)
-    facade: normaliserFacade(d.facade),  // seulement pour un meuble (vue de face)
+    vue: normaliserVue(d.vue),           // vue de face (vue.js) ; l'ancienne « facade » en colonnes est abandonnée (v0.9.1)
     couleur: COULEURS.includes(d.couleur) ? d.couleur : "",   // tuile de l'icône (au choix)
     principal: !!d.principal,           // lieu montré en grand sur l'accueil (étoile)
     etat: ETATS[d.etat] ? d.etat : "",   // pastille : à ranger / introuvable
@@ -89,18 +89,6 @@ function normaliser(id, d) {
 const ETATS = { aranger: "À ranger", introuvable: "Introuvable" };
 const COULEURS = ["jaune", "corail", "rose", "violet", "bleu", "turquoise", "vert", "gris"];
 const RAISONS = { jete: "Jeté", donne: "Donné", vendu: "Vendu", perdu: "Perdu", autre: "Autre" };
-// Croquis = { ratio (hauteur / largeur), traits: [{ e: épaisseur, d: "x,y x,y …" }] } dans un cadre de 1000 de large.
-// Traits en texte : Firestore refuse les tableaux de tableaux ; et un dessin vectoriel reste net en clair comme en sombre.
-const EPAISSEURS = [4, 10, 24];
-function normaliserCroquis(c) {
-  if (!c || !Array.isArray(c.traits)) return null;
-  let total = 0;
-  const traits = c.traits.filter(t => t && typeof t.d === "string" && /^[\d ,.-]+$/.test(t.d))
-    .map(t => ({ e: EPAISSEURS.includes(+t.e) ? +t.e : 4, d: t.d }))
-    .filter(t => (total += t.d.length) < 400000);   // garde le document sous la limite Firestore (1 Mo)
-  const ratio = Math.min(3, Math.max(0.3, Number(c.ratio) || 0.75));
-  return traits.length ? { ratio: Math.round(ratio * 1000) / 1000, traits } : null;
-}
 // Achat = { date, garantie (AAAA-MM-JJ), prix (€), facture (photo) } ; null si rien n'est rempli
 function normaliserAchat(a) {
   if (!a || typeof a !== "object") return null;
@@ -109,19 +97,6 @@ function normaliserAchat(a) {
     prix: a.prix === "" || a.prix == null || !Number.isFinite(+a.prix) ? null : Math.round(+a.prix * 100) / 100,
     facture: typeof a.facture === "string" && a.facture.startsWith("data:image/") ? a.facture : "" };
   return r.date || r.garantie || r.prix != null || r.facture ? r : null;
-}
-// Façade = colonnes de cases empilées : { cols: [{ w, cases: [{ id, h, genre }] }] }
-// id = l'élément « Case » (enfant du meuble) ; w / h = largeur / hauteur relatives ; ratio = hauteur / largeur du dessin.
-const GENRES = { etagere: "Étagère", tiroir: "Tiroir", penderie: "Penderie", porte: "Porte", dessus: "Dessus", dessous: "Dessous" };
-function normaliserFacade(f) {
-  if (!f || !Array.isArray(f.cols)) return null;
-  const t = v => Math.min(50, Math.max(0.1, Math.round((Number(v) || 1) * 100) / 100));   // tailles relatives, modelées à la main (v0.5)
-  const cols = f.cols.filter(c => c && Array.isArray(c.cases)).map(c => ({
-    w: t(c.w), cases: c.cases.filter(k => k && k.id).map(k => ({ id: String(k.id), h: t(k.h), genre: GENRES[k.genre] ? k.genre : "etagere" }))
-  })).filter(c => c.cases.length);
-  const ratio = Number(f.ratio) >= 0.2 && Number(f.ratio) <= 4 ? Math.round(Number(f.ratio) * 1000) / 1000 : null;   // hauteur du dessin / largeur de l'écran
-  const largeur = Number(f.largeur) >= 0.25 && Number(f.largeur) < 1 ? Math.round(Number(f.largeur) * 1000) / 1000 : null;   // largeur du dessin / largeur de l'écran (rien = toute la largeur)
-  return cols.length ? { cols, ratio, largeur } : null;
 }
 
 // ---------- 2. Stockage ----------
@@ -178,7 +153,7 @@ function demarrerDemo() {
   router();
 }
 
-let metaDonnees = null, metaElements = null;
+let metaDonnees = null, metaElements = null, nettoye = false;
 function demarrerFirebase() {
   const app = initializeApp(firebaseConfig);
   auth = getAuth(app);
@@ -203,7 +178,15 @@ function demarrerFirebase() {
       // Copie locale vide au tout premier lancement ≠ « rien du tout » : on attend le serveur
       if (snap.empty && snap.metadata.fromCache && !charge) return;
       elements = new Map(snap.docs.map(d => [d.id, normaliser(d.id, d.data())]));
-      if (!charge) { charge = true; indexer(); router(); } else rafraichir();
+      if (!charge) {
+        charge = true; indexer(); router();
+      } else rafraichir();
+      // v0.9.1 : anciennes façades en colonnes et croquis retirés pour de bon (une réécriture efface ces champs), une fois
+      if (!nettoye && !snap.metadata.fromCache) {
+        nettoye = true;
+        const vieux = snap.docs.filter(d => "facade" in d.data() || "croquis" in d.data()).map(d => elements.get(d.id)).filter(Boolean);
+        if (vieux.length) ecrire(vieux);
+      }
     });
   });
 }
@@ -250,10 +233,10 @@ function indexer() {
   // Contenants d'abord (par type), puis objets ; alphabétique dans chaque groupe
   for (const [pid, l] of parParent) {
     l.sort((a, b) => (estContenant(b) - estContenant(a)) || (ORDRE_TYPES.indexOf(a.type) - ORDRE_TYPES.indexOf(b.type)) || triNom(a, b));
-    // Cases d'un meuble : dans l'ordre de la façade (colonne par colonne, de haut en bas)
-    const f = elements.get(pid)?.facade;
-    if (f) {
-      const rang = new Map(f.cols.flatMap(c => c.cases.map(k => k.id)).map((id, i) => [id, i]));
+    // Éléments reliés à la vue de face d'un meuble : dans l'ordre du dessin (de haut en bas, de gauche à droite)
+    const v = elements.get(pid)?.vue;
+    if (v) {
+      const rang = new Map(liensVue(v).map((id, i) => [id, i]));
       l.sort((a, b) => (rang.get(a.id) ?? 1e9) - (rang.get(b.id) ?? 1e9));
     }
   }
@@ -284,7 +267,7 @@ function descendants(id) {
 let dansId = "";
 let hashActuel = "";   // adresse de l'écran affiché (sans le #)
 let hashSous = "";     // écran de base sous une fenêtre (fiche, réglages…) : on y revient en la fermant
-const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "modeles", "case", "plan", "croquis", "reglages", "theme", "archive"];
+const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "plan", "vue", "reglages", "theme", "archive"];
 const cleDe = h => String(h).split("=")[0];
 function naviguer(adresse) {
   if (history.state?.socle) history.pushState({ appli: 1 }, "", "#" + adresse);   // ré-armer le retour
@@ -360,15 +343,15 @@ function router() {
   if (avant !== dansId && !animationsReduites()) {
     const entre = !avant || (elements.get(dansId) && ancetres(elements.get(dansId)).some(a => a.id === avant));
     const dx = entre ? 26 : -26;
-    requestAnimationFrame(() => ["tete", "plan", "facade", "croquis-vue", "liste"].forEach(i => $(i).animate(
+    requestAnimationFrame(() => ["tete", "plan", "facade", "liste"].forEach(i => $(i).animate(
       [{ transform: `translateX(${dx}px)`, opacity: .35 }, { transform: "none", opacity: 1 }], { duration: 220, easing: "cubic-bezier(.2,.8,.3,1)" })));
   }
   // Onglet du bas : #objets / #escalier ; un endroit ouvert = onglet Maison ; une fiche garde l'onglet en cours
   if (cle === "objets" || cle === "escalier") onglet = cle;
   else if (cle === "dans" || !cle) onglet = "maison";
-  if (cle === "plan") { fermerVoile(); fermerCroquis(); ouvrirPlan(val); }
-  else if (cle === "croquis") { fermerVoile(); fermerEditeur(); ouvrirCroquis(val); }
-  else { fermerEditeur(); fermerCroquis(); }
+  if (cle === "plan") { fermerVoile(); fermerEditeurVue(); ouvrirPlan(val); }
+  else if (cle === "vue") { fermerVoile(); fermerEditeur(); ouvrirVue(val); }
+  else { fermerEditeur(); fermerEditeurVue(); }
   afficherAccueil();
   if (cle === "fiche") { if (voileType !== "fiche" || voileId !== val) ouvrirFiche(val); }
   else if (cle === "modifier") { if (voileType !== "form") ouvrirFormulaire(elements.get(val), null); }
@@ -377,9 +360,46 @@ function router() {
   else if (cle === "sortir") { if (voileType !== "sortir") ouvrirSortir(val); }
   else if (cle === "endroit") { if (voileType !== "endroit") ouvrirEndroit(val); }
   else if (cle === "verifier") { if (voileType !== "verifier") ouvrirVerifier(val); }
-  else if (cle === "modeles") { if (voileType !== "modeles") ouvrirModeles(); }
-  else if (cle === "case") { const [ci, ki] = val.split("-").map(Number); if (voileType !== "case") ouvrirCase(ci, ki); }
-  else if (cle !== "plan" && cle !== "croquis") fermerVoile();
+  else if (cle !== "plan" && cle !== "vue") fermerVoile();
+}
+// ---------- Relier (plan et vue de face) ----------
+// Un élément n'est relié qu'à un seul dessin dans tout l'inventaire (pièce / meuble d'un plan, case / forme
+// d'une vue de face). Relier ailleurs le délie d'ici (les autres apparaissent barrés dans la feuille).
+function liensPartout(sauf) {   // id d'élément -> où il est relié (sauf dans l'élément « sauf », en cours de modification)
+  const m = new Map();
+  for (const e of elements.values()) {
+    if (e.archive || e.id === sauf) continue;
+    if (e.plan) [...e.plan.pieces, ...e.plan.meubles].forEach(x => { if (x.lien) m.set(x.lien, "plan de " + e.nom); });
+    morceaux(e.vue).forEach(x => { if (x.lien) m.set(x.lien, "vue de face de " + e.nom); });
+  }
+  return m;
+}
+// defaut : le genre proposé d'abord (le reste avec « Tout ») ; ceux rangés dans « ici » en tête
+function candidatsLiens(ici, defaut) {
+  const ailleurs = liensPartout(ici), dedans = new Set(descendants(ici));
+  return [...elements.values()].filter(e => !e.archive && e.id !== ici).map(e => {
+    const chemin = cheminTexte(e) || "Tout en haut";
+    return { id: e.id, nom: e.nom, ic: TYPES[e.type].ic, chemin, texte: simplifier(e.nom + " " + chemin), defaut: defaut(e), ailleurs: ailleurs.get(e.id) || "", dedans: dedans.has(e.id) };
+  }).sort((a, b) => (b.dedans - a.dedans) || a.chemin.localeCompare(b.chemin, "fr") || a.nom.localeCompare(b.nom, "fr"));
+}
+function delierAilleurs(id, sauf) {
+  const maj = [];
+  for (const e of elements.values()) {
+    if (e.id === sauf) continue;
+    if (e.plan && [...e.plan.pieces, ...e.plan.meubles].some(x => x.lien === id)) {
+      const plan = JSON.parse(JSON.stringify(e.plan));
+      [...plan.pieces, ...plan.meubles].forEach(x => { if (x.lien === id) x.lien = ""; });
+      maj.push({ ...e, plan });
+    }
+    if (liensVue(e.vue).includes(id)) maj.push({ ...(maj.find(x => x.id === e.id) || e), vue: sansLien(e.vue, id) });
+  }
+  if (maj.length) ecrire(maj);
+}
+function creerPourLien(nom, type, parent) {
+  const e = normaliser(nouvelId(), { nom, type, parent, historique: [], cree: Date.now() });
+  ecrire([e]);
+  vibrer("succes");
+  return e.id;
 }
 
 // Mode « Modifier le plan » (plein écran, plan.js). Chaque changement est enregistré dans le lieu.
@@ -390,317 +410,54 @@ function ouvrirPlan(id) {
   ouvrirEditeur(lieu.plan, {
     titre: lieu.nom,
     nom: i => elements.get(i)?.nom || "",
-    candidats: () => descendants(id).map(i => elements.get(i)).filter(estContenant).map(e => ({
-      id: e.id, nom: e.nom, ic: TYPES[e.type].ic, chemin: cheminTexte(e),
-      texte: simplifier(e.nom + " " + cheminTexte(e))
-    })).sort((a, b) => a.chemin.localeCompare(b.chemin, "fr") || a.nom.localeCompare(b.nom, "fr")),
+    candidats: () => candidatsLiens(id, e => e.type === "piece" || e.type === "meuble"),
+    delier: i => delierAilleurs(i, id),
+    // Pièce créée dans le lieu ; meuble créé dans la pièce (reliée) où il est posé, sinon dans le lieu
+    creer: (nom, k, dans) => creerPourLien(nom, k === "piece" ? "piece" : "meuble", k === "meuble" && elements.has(dans) ? dans : id),
     enregistrer: plan => { const l = elements.get(id); if (l) ecrire([{ ...l, plan }]); },
     vibrer,
     fermer: () => retour()
   });
 }
 
-// ---------- Vue de face d'un meuble ----------
-// Modèles : colonnes [largeur, [genre, hauteur], …]. Les noms sont numérotés par genre.
-const MODELES_FACADE = {
-  etageres: { nom: "Étagères", cols: [[1, ["etagere", 1], ["etagere", 1], ["etagere", 1], ["etagere", 1]]] },
-  tiroirs:  { nom: "Tiroirs", cols: [[1, ["tiroir", 1], ["tiroir", 1], ["tiroir", 1]]] },
-  commode:  { nom: "Commode 2 colonnes", cols: [[1, ["tiroir", 1], ["tiroir", 1], ["tiroir", 1]], [1, ["tiroir", 1], ["tiroir", 1], ["tiroir", 1]]] },
-  penderie: { nom: "Penderie + étagères", cols: [[2, ["penderie", 3]], [1, ["etagere", 1], ["etagere", 1], ["etagere", 1]]] },
-  placard:  { nom: "Placard 2 portes", cols: [[1, ["etagere", 1], ["etagere", 1], ["etagere", 1]], [1, ["etagere", 1], ["etagere", 1], ["etagere", 1]]] },
-  lit:      { nom: "Lit", cols: [[1, ["dessus", 2], ["dessous", 1]]] },
-  bureau:   { nom: "Bureau", cols: [[2, ["dessus", 1], ["dessous", 2]], [1, ["tiroir", 1], ["tiroir", 1], ["tiroir", 1]]] }
-};
-const UNIQUES = ["penderie", "dessus", "dessous"];   // pas de numéro pour la 1re
-function nomCase(genre, deja) {
-  const n = deja.filter(g => g === genre).length + 1;
-  return UNIQUES.includes(genre) && n === 1 ? GENRES[genre] : `${GENRES[genre]} ${n}`;
-}
-
-let facadeEdition = "";   // id du meuble dont on modifie la façade (rien = consultation)
-function trouverFacade(cur) {
+// ---------- Vue de face (vue.js) ----------
+// Montrée dans le meuble, et dans ce qui y est relié (la case s'allume) ; pas plus bas (dans une boîte, inutile)
+function trouverVue(cur) {
   if (!cur) return null;
-  const chaine = [cur, ...ancetres(cur).reverse()];
-  const i = chaine.findIndex(x => x.facade || (x === cur && x.type === "meuble"));
-  if (i < 0) return null;
-  return { meuble: chaine[i], focus: i > 0 ? chaine[i - 1].id : "" };
+  if (cur.vue) return { meuble: cur, focus: "" };
+  const p = elements.get(cur.parent);
+  return p?.vue && liensVue(p.vue).includes(cur.id) ? { meuble: p, focus: cur.id } : null;
 }
-// Cases encore valables (élément existant et toujours rangé dans ce meuble)
-function colonnesValides(m) {
-  return (m.facade?.cols || []).map(c => ({ ...c, cases: c.cases.filter(k => elements.get(k.id)?.parent === m.id) })).filter(c => c.cases.length);
-}
-function facadeHTML(cols, o = {}) {
-  const lignes = Math.max(...cols.map(c => c.cases.length));
-  const W = $("facade").clientWidth || 364;
-  const H = o.mini ? 64 : o.ratio ? Math.round(Math.min(520, Math.max(90, W * o.ratio))) : Math.min(300, Math.max(130, lignes * 44));
-  // En mode modifier : séparateurs à tirer entre les cases, entre les colonnes, et sous le meuble
-  const sepH = (ci, ki) => o.edition && ki ? `<div class="fa-sep h" data-sep="h" data-ci="${ci}" data-ki="${ki}"></div>` : "";
-  const sepV = ci => o.edition && ci ? `<div class="fa-sep v" data-sep="v" data-ci="${ci}"></div>` : "";
-  // Le meuble (cadre + poignées) : largeur réglable (centré), hauteur réglable
-  const larg = o.mini || !o.largeur ? 100 : Math.round(o.largeur * 1000) / 10;
-  return `<div class="fa-meuble" style="width:${larg}%">` + `<div class="fa-cadre${o.edition ? " edition" : ""}${o.mini ? " mini" : ""}" style="height:${H}px">` + cols.map((c, ci) => sepV(ci) + `<div class="fa-col" style="flex:${c.w}">`
-    + c.cases.map((k, ki) => {
-      const e = elements.get(k.id), kids = o.mini ? [] : enfants(k.id);
-      return sepH(ci, ki) + `<div class="fa-case g-${k.genre}${k.id && k.id === o.focus ? " actif" : ""}" style="flex:${k.h}"${o.mini ? "" : ` data-case="${k.id}" data-ci="${ci}" data-ki="${ki}"`}>
-        <span class="fa-nom">${echapper(o.mini ? "" : e?.nom)}</span>
-        ${kids.length ? `<div class="fa-contenu">${kids.map(x => `<span class="fa-boite${estContenant(x) ? " contenant" : ""}${x.id === o.objet ? " actif" : ""}${x.couleur ? " coul-" + x.couleur : ""}" data-ouvre="${x.id}">${x.photo ? `<img src="${x.photo}" alt="">` : ""}${echapper(x.nom)}</span>`).join("")}</div>` : ""}
-      </div>`;
-    }).join("")
-    + (o.edition ? `<button class="fa-plus" data-fa="ajout-case" data-ci="${ci}" aria-label="Ajouter une case">${icone("plus")}</button>` : "")
-    + `</div>`).join("") + `</div>`
-    // Poignées : à droite (largeur), en bas (hauteur), au coin (les deux d'un geste)
-    + (o.edition ? `<div class="fa-tire droite" data-sep="droite" aria-label="Largeur du meuble"></div><div class="fa-tire bas" data-sep="bas" aria-label="Hauteur du meuble"></div><div class="fa-tire coin" data-sep="coin" aria-label="Taille du meuble"></div>` : "")
-    + `</div>`;
-}
-function afficherFacade({ meuble, focus }) {
-  const zone = $("facade"), cols = colonnesValides(meuble);
-  if (!cols.length) {
-    zone.innerHTML = `<button class="plan-nouveau" data-fa="modele">${icone("case")}Vue de face</button>`;
-    return;
-  }
-  if (reglages.planReplie && facadeEdition !== meuble.id) {
+const contenuCase = id => enfants(id).map(x => ({ id: x.id, nom: x.nom, photo: x.photo, cont: estContenant(x), couleur: x.couleur }));
+const optionsVue = (o = {}) => ({ nom: i => elements.get(i)?.nom || "", contenu: contenuCase, ...o });
+function afficherVue({ meuble, focus }) {
+  const zone = $("facade");
+  zone.hidden = false;
+  if (reglages.planReplie) {
     zone.innerHTML = `<button class="plan-replie" data-action="plan-replier"><span class="h4">Vue de face</span>${icone("chevron-down")}</button>`;
     return;
   }
-  const edition = facadeEdition === meuble.id;
-  zone.innerHTML = facadeHTML(cols, { focus, edition, ratio: meuble.facade?.ratio, largeur: meuble.facade?.largeur })
-    + (edition
-      ? `<div class="fa-barre"><button class="btn" data-fa="colonne">${icone("plus")}Colonne</button><button class="btn" data-fa="modele">Modèle</button><button class="btn plein" data-fa="fini">${icone("check")}OK</button></div>`
-      : `<div class="plan-outils"><button class="btn-icone petit" data-fa="modifier" aria-label="Modifier la façade">${icone("pencil")}</button>
-         <button class="btn-icone petit" data-action="plan-replier" aria-label="Replier">${icone("chevron-up")}</button></div>`);
+  zone.innerHTML = `<div class="vf-hote">${vueHTML(meuble.vue, optionsVue({ W: zone.clientWidth || 364, maxH: 420, focus }))}</div>
+    <div class="plan-outils"><button class="btn-icone petit" data-vue-edit="${meuble.id}" aria-label="Modifier la vue de face">${icone("pencil")}</button>
+      <button class="btn-icone petit" data-action="plan-replier" aria-label="Replier">${icone("chevron-up")}</button></div>`;
+  ajusterEtiquettes(zone);
 }
-const meubleFacade = () => trouverFacade(elements.get(dansId))?.meuble;
-
-// Modeler la façade au doigt : on tire un séparateur, les deux voisins se partagent la place
-// (tailles en poids relatifs) ; la barre du bas change la hauteur du meuble (ratio hauteur / largeur).
-$("facade").addEventListener("pointerdown", ev => {
-  const sep = ev.target.closest("[data-sep]");
-  if (!sep) return;
-  ev.preventDefault();
-  try { sep.setPointerCapture(ev.pointerId); } catch (e) { /* doigt déjà levé */ }
-  const cadre = $("facade").querySelector(".fa-cadre"), type = sep.dataset.sep;
-  let a, b;
-  if (type === "h") { b = sep.nextElementSibling; a = sep.previousElementSibling; }
-  if (type === "v") { b = sep.nextElementSibling; a = sep.previousElementSibling; }
-  const depart = type === "v" ? ev.clientX : ev.clientY, x0 = ev.clientX, y0 = ev.clientY;
-  const ta = a ? (type === "v" ? a.offsetWidth : a.offsetHeight) : 0, tb = b ? (type === "v" ? b.offsetWidth : b.offsetHeight) : 0;
-  const boite = $("facade").querySelector(".fa-meuble"), Z = $("facade").clientWidth || 364;
-  const H0 = cadre.offsetHeight, W0 = boite.offsetWidth;
-  const somme = a && b ? parseFloat(a.style.flex) + parseFloat(b.style.flex) : 0;   // poids des deux voisins (inchangé)
-  sep.classList.add("tire");
-  vibrer("prise");
-  const bouger = e => {
-    const d = (type === "v" ? e.clientX : e.clientY) - depart;
-    // Meuble centré : le bord droit suit le doigt, donc la largeur change de 2 × le déplacement
-    if (type === "droite" || type === "coin") boite.style.width = Math.min(Z, Math.max(Z * .25, W0 + 2 * (e.clientX - x0))) + "px";
-    if (type === "bas" || type === "coin") cadre.style.height = Math.min(520, Math.max(90, H0 + e.clientY - y0)) + "px";
-    if (type === "droite" || type === "bas" || type === "coin") return;
-    const na = Math.max(22, Math.min(ta + tb - 22, ta + d));
-    a.style.flex = String(somme * na / (ta + tb)); b.style.flex = String(somme * (ta + tb - na) / (ta + tb));
-  };
-  const lacher = () => {
-    sep.removeEventListener("pointermove", bouger);
-    sep.removeEventListener("pointerup", lacher);
-    sep.removeEventListener("pointercancel", lacher);
-    sep.classList.remove("tire");
-    const m = meubleFacade();
-    if (!m) return;
-    if (type === "droite" || type === "bas" || type === "coin") {
-      // Tailles rapportées à la largeur de l'écran (le même meuble garde sa forme sur le tel et le PC)
-      ecrire([{ ...m, facade: normaliserFacade({ ...m.facade, cols: colonnesValides(m), ratio: cadre.offsetHeight / Z, largeur: boite.offsetWidth / Z }) }]);
-      vibrer("depot");
-      return;
-    }
-    // Nouveaux poids = tailles à l'écran, rapportées à la somme des deux poids d'avant
-    const ci = +sep.dataset.ci, ki = +sep.dataset.ki, la = parseFloat(a.style.flex), lb = parseFloat(b.style.flex);
-    majFacade(cols => {
-      const [x, y] = type === "v" ? [cols[ci - 1], cols[ci]] : [cols[ci].cases[ki - 1], cols[ci].cases[ki]];
-      const cle = type === "v" ? "w" : "h", somme = x[cle] + y[cle];
-      x[cle] = somme * la / (la + lb); y[cle] = somme * lb / (la + lb);
-    });
-  };
-  sep.addEventListener("pointermove", bouger);
-  sep.addEventListener("pointerup", lacher);
-  sep.addEventListener("pointercancel", lacher);
-});
-
-// Nouvelle case (élément « Case » rangé dans le meuble)
-function nouvelleCase(m, genre, deja) {
-  return { id: nouvelId(), nom: nomCase(genre, deja), type: "case", parent: m.id, note: "", tags: [], photo: "", historique: [], cree: Date.now(), plan: null, facade: null };
-}
-const genresDe = cols => cols.flatMap(c => c.cases.map(k => k.genre));
-
-function appliquerModele(cle) {
-  const m = meubleFacade();
-  if (!m) return;
-  // v0.9 : les cases déjà là (dessinées ou ajoutées à la main) sont réutilisées dans l'ordre, avec leur nom
-  // et leur contenu ; avant, le modèle créait des doublons (« Tiroir 1 » deux fois). Seul le surplus disparaît.
-  const dessinees = colonnesValides(m).flatMap(c => c.cases.map(k => k.id));
-  const existantes = [...dessinees, ...enfants(m.id).filter(k => k.type === "case" && !dessinees.includes(k.id)).map(k => k.id)];
-  const places = MODELES_FACADE[cle].cols.reduce((n, [, ...cs]) => n + cs.length, 0);
-  const surplus = existantes.slice(places);
-  if (surplus.length && !confirm(`Remplacer la façade ? ${surplus.length} case${surplus.length > 1 ? "s" : ""} en trop : leur contenu reviendra dans le meuble.`)) return;
-  const sortis = surplus.flatMap(id => enfants(id)).map(x => ({ ...x, parent: m.id }));
-  const reprises = existantes.slice(0, places), genres = [], nouvelles = [];
-  const cols = MODELES_FACADE[cle].cols.map(([w, ...cases]) => ({
-    w, cases: cases.map(([genre, h]) => {
-      const id = reprises.shift() || (() => { const c = nouvelleCase(m, genre, genres); nouvelles.push(c); return c.id; })();
-      genres.push(genre);
-      return { id, h, genre };
-    })
-  }));
-  if (surplus.length) effacer(surplus);
-  ecrire([{ ...m, facade: { cols } }, ...nouvelles, ...sortis]);
-  facadeEdition = m.id;
-  retour();
-}
-function ouvrirModeles() {
-  ouvrirVoile(`<div class="f-tete"><h2>Vue de face</h2><button class="btn-icone" data-action="fermer" aria-label="Fermer">${icone("x")}</button></div>
-    <div class="fa-modeles">${Object.entries(MODELES_FACADE).map(([k, md]) => `<button data-modele="${k}">
-      ${facadeHTML(md.cols.map(([w, ...cs]) => ({ w, cases: cs.map(([genre, h]) => ({ id: "", h, genre })) })), { mini: true })}<span>${md.nom}</span></button>`).join("")}</div>`, "modeles");
-}
-
-// Réglages d'une case (mode modifier) : nom, genre, hauteur, largeur de sa colonne
-function ouvrirCase(ci, ki) {
-  const m = meubleFacade(), cols = colonnesValides(m), k = cols[ci]?.cases[ki];
-  if (!k) return;
-  const e = elements.get(k.id);
-  const seg = (nom, val) => [1, 2, 3].map(v => `<button data-${nom}="${v}" aria-pressed="${v === val}">${["Petite", "Moyenne", "Grande"][v - 1]}</button>`).join("");
-  ouvrirVoile(`<div class="f-tete"><h2>Case</h2><button class="btn-icone" data-action="fermer" aria-label="Fermer">${icone("x")}</button></div>
-    <input id="c-nom" class="champ" value="${echapper(e.nom)}" maxlength="40" placeholder="Nom">
-    <div class="c-genres">${Object.entries(GENRES).map(([g, n]) => `<button data-genre="${g}" aria-pressed="${g === k.genre}">${n}</button>`).join("")}</div>
-    <div class="f-actions"><button class="btn" data-action="case-dessous">${icone("plus")}Case dessous</button>
-      <button class="btn danger" data-action="case-suppr">${icone("trash")}Supprimer</button></div>`, "case", k.id);
-  form = { ci, ki };
-}
-// Modifie la façade du meuble ouvert (cols = copie valide) puis enregistre
-function majFacade(change, extra = []) {
-  const m = meubleFacade();
-  if (!m) return;
-  const cols = JSON.parse(JSON.stringify(colonnesValides(m)));
-  change(cols, m);
-  ecrire([{ ...m, facade: normaliserFacade({ cols, ratio: m.facade?.ratio, largeur: m.facade?.largeur }) }, ...extra]);
-}
-function supprimerCase(id) {
-  const m = meubleFacade(), e = elements.get(id);
-  if (!m || !e) return;
-  const copies = [elements.get(m.id), e, ...enfants(id)];
-  const sortis = enfants(id).map(x => ({ ...x, parent: m.id }));
-  majFacade(cols => cols.forEach(c => { c.cases = c.cases.filter(k => k.id !== id); }), sortis);
-  effacer([id]);
-  retour();
-  afficherToast(`${e.nom} supprimée`, () => ecrire(copies));
-}
-
-// ---------- Croquis : dessin libre au doigt (v0.9) ----------
-// Plein écran : crayon fin / moyen / gros, gomme (efface un trait entier), annuler, tout effacer.
-// Enregistré en quittant (OK ou retour). Un point gardé tous les ~4 / 1000 : le dessin reste léger.
-const SVGNS = "http://www.w3.org/2000/svg";
-const RATIO_CROQUIS = 1;
-function lisser(d) {   // "x,y x,y …" -> courbe douce (milieux reliés en quadratique)
-  const p = d.trim().split(" ").map(s => s.split(",").map(Number));
-  if (p.length < 3) return `M${p[0][0]} ${p[0][1]}L${(p[1] || p[0])[0] + .1} ${(p[1] || p[0])[1]}`;
-  let s = `M${p[0][0]} ${p[0][1]}`;
-  for (let i = 1; i < p.length - 1; i++) s += `Q${p[i][0]} ${p[i][1]} ${(p[i][0] + p[i + 1][0]) / 2} ${(p[i][1] + p[i + 1][1]) / 2}`;
-  const z = p[p.length - 1];
-  return s + `L${z[0]} ${z[1]}`;
-}
-const traitsSVG = traits => traits.map(t => `<path d="${lisser(t.d)}" stroke-width="${t.e}"/>`).join("");
-
-// Vue dans la liste : cadrée sur le dessin lui-même (pas toute la feuille, souvent vide en bas)
-function croquisCadre(c) {
-  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  c.traits.forEach(t => t.d.split(" ").forEach(s => { const [x, y] = s.split(",").map(Number); x0 = Math.min(x0, x - t.e); y0 = Math.min(y0, y - t.e); x1 = Math.max(x1, x + t.e); y1 = Math.max(y1, y + t.e); }));
-  const m = 30, w = Math.max(200, x1 - x0 + 2 * m), h = Math.max(120, y1 - y0 + 2 * m);
-  return `${(x0 + x1) / 2 - w / 2} ${(y0 + y1) / 2 - h / 2} ${w} ${h}`;
-}
-function afficherCroquisVue(cur) {
-  const z = $("croquis-vue");
-  z.hidden = false;
-  z.innerHTML = `<button class="cq-carte" data-croquis-edit="${cur.id}" aria-label="Modifier le croquis"><svg class="cq-vue" viewBox="${croquisCadre(cur.croquis)}" preserveAspectRatio="xMidYMid meet"><g class="cq-traits">${traitsSVG(cur.croquis.traits)}</g></svg></button>`;
-}
-
-let cq = null;   // dessin en cours : { id, ratio, traits, pile (pour Annuler), outil, ep, change, el }
-function ouvrirCroquis(id) {
-  const e = elements.get(id);
-  if (!e) { remplacer(""); return; }
-  if (cq?.id === id) return;
-  fermerCroquis();
-  const ratio = e.croquis?.ratio || RATIO_CROQUIS, H = Math.round(1000 * ratio);
-  const el = document.createElement("div");
-  el.className = "cq";
-  el.innerHTML = `<div class="cq-tete"><h2>${echapper(e.nom)}</h2>
-      <button class="btn-icone" data-cq="annuler" aria-label="Annuler">${icone("undo")}</button>
-      <button class="btn-icone" data-cq="vider" aria-label="Tout effacer">${icone("trash")}</button>
-      <button class="btn plein" data-cq="ok">${icone("check")}OK</button></div>
-    <div class="cq-toile"><svg class="cq-svg" viewBox="0 0 1000 ${H}" preserveAspectRatio="xMidYMid meet">
-      <rect class="cq-fond" width="1000" height="${H}" rx="14"/><g class="cq-traits"></g></svg></div>
-    <div class="cq-bas">${EPAISSEURS.map((ep, i) => `<button data-cq="crayon" data-ep="${ep}" aria-label="Crayon ${["fin", "moyen", "gros"][i]}"><i style="width:${6 + i * 6}px;height:${6 + i * 6}px"></i></button>`).join("")}
-      <button data-cq="gomme" aria-label="Gomme">${icone("eraser")}</button></div>`;
-  document.body.appendChild(el);
-  cq = { id, ratio, traits: (e.croquis?.traits || []).map(t => ({ ...t })), pile: [], outil: "crayon", ep: EPAISSEURS[0], change: false, el };
-  const svg = el.querySelector(".cq-svg"), g = el.querySelector(".cq-traits");
-  const redessiner = () => { g.innerHTML = traitsSVG(cq.traits); };
-  const majOutils = () => el.querySelectorAll(".cq-bas button").forEach(b =>
-    b.setAttribute("aria-pressed", b.dataset.cq === cq.outil && (b.dataset.cq === "gomme" || +b.dataset.ep === cq.ep)));
-  const memoriser = () => { cq.pile.push(cq.traits.map(t => ({ ...t }))); if (cq.pile.length > 60) cq.pile.shift(); cq.change = true; };
-  redessiner(); majOutils();
-  // Doigt -> repère du dessin (getScreenCTM tient compte du cadrage « meet »)
-  const pt = ev => { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; const q = p.matrixTransform(svg.getScreenCTM().inverse()); return [Math.round(Math.min(1000, Math.max(0, q.x))), Math.round(Math.min(H, Math.max(0, q.y)))]; };
-  const gommer = ([x, y]) => {
-    const avant = cq.traits.length;
-    cq.traits = cq.traits.filter(t => !t.d.split(" ").some(s => { const [a, b] = s.split(",").map(Number); return Math.hypot(a - x, b - y) < 22 + t.e / 2; }));
-    if (cq.traits.length !== avant) { redessiner(); vibrer("tic"); }
-  };
-  let trace = null;
-  svg.addEventListener("pointerdown", ev => {
-    if (!ev.isPrimary) return;   // un 2e doigt ne dessine pas
-    ev.preventDefault();
-    try { svg.setPointerCapture(ev.pointerId); } catch (x) { /* doigt déjà levé */ }
-    memoriser();
-    const p = pt(ev);
-    if (cq.outil === "gomme") { trace = { gomme: true }; gommer(p); return; }
-    const chemin = document.createElementNS(SVGNS, "path");
-    chemin.setAttribute("stroke-width", cq.ep);
-    g.appendChild(chemin);
-    trace = { pts: [p], chemin };
-    chemin.setAttribute("d", lisser(p.join(",")));
+function ouvrirVue(id) {
+  const m = elements.get(id);
+  if (!m) { remplacer(""); return; }
+  if (editeurVueOuvert()) return;
+  ouvrirEditeurVue(m.vue, {
+    titre: m.nom,
+    nom: i => elements.get(i)?.nom || "",
+    enregistrer: vue => { const x = elements.get(id); if (x) ecrire([{ ...x, vue }]); },
+    relier: {
+      candidats: () => candidatsLiens(id, e => e.type === "case"),
+      delier: i => delierAilleurs(i, id),
+      creer: nom => creerPourLien(nom, "case", id)
+    },
+    vibrer,
+    fermer: () => retour()
   });
-  svg.addEventListener("pointermove", ev => {
-    if (!trace || !ev.isPrimary) return;
-    const p = pt(ev);
-    if (trace.gomme) { gommer(p); return; }
-    const der = trace.pts[trace.pts.length - 1];
-    if (Math.hypot(p[0] - der[0], p[1] - der[1]) < 4) return;
-    trace.pts.push(p);
-    trace.chemin.setAttribute("d", lisser(trace.pts.map(q => q.join(",")).join(" ")));
-  });
-  const lever = ev => {
-    if (!trace || !ev.isPrimary) return;
-    if (!trace.gomme) cq.traits.push({ e: cq.ep, d: trace.pts.map(q => q.join(",")).join(" ") });
-    trace = null;
-  };
-  svg.addEventListener("pointerup", lever);
-  svg.addEventListener("pointercancel", lever);
-  el.addEventListener("click", ev => {
-    const b = ev.target.closest("[data-cq]");
-    if (!b) return;
-    const a = b.dataset.cq;
-    if (a === "ok") retour();
-    else if (a === "annuler") { if (cq.pile.length) { cq.traits = cq.pile.pop(); cq.change = true; redessiner(); vibrer("tic"); } }
-    else if (a === "vider") { if (cq.traits.length) { memoriser(); cq.traits = []; redessiner(); vibrer("depot"); } }
-    else if (a === "gomme") { cq.outil = "gomme"; majOutils(); }
-    else if (a === "crayon") { cq.outil = "crayon"; cq.ep = +b.dataset.ep; majOutils(); }
-  });
-}
-// Fermer = enregistrer (s'il y a eu un changement). Un dessin vide retire le croquis.
-function fermerCroquis() {
-  if (!cq) return;
-  const { id, ratio, traits, change, el } = cq;
-  cq = null;
-  el.remove();
-  const e = elements.get(id);
-  if (e && change) { ecrire([{ ...e, croquis: normaliserCroquis({ ratio, traits }) }]); vibrer("succes"); }
 }
 
 // Plan au-dessus de la liste : celui du lieu (élément tout en haut), recentré sur la pièce reliée
@@ -720,7 +477,7 @@ function afficherPlan(cur, accueil) {
   const chaine = [cur, ...ancetres(cur).reverse()].map(x => x.id);
   const rot = lireRotation(lieu.id);
   zone.dataset.lieu = lieu.id;
-  zone.innerHTML = vueHTML(lieu.plan, { chaine, W: zone.clientWidth || 360, H: 230, rot })
+  zone.innerHTML = planHTML(lieu.plan, { chaine, W: zone.clientWidth || 360, H: 230, rot })
     // Boussole (comme une carte) : visible quand le plan est tourné ; la toucher remet le nord en haut
     + `<button class="boussole" data-action="nord" aria-label="Remettre le nord en haut"${Math.abs(rot) < 1 ? " hidden" : ""}><svg viewBox="0 0 24 24" style="transform:rotate(${rot}deg)"><path class="b-nord" d="M12 3l4 9h-8z"/><path class="b-sud" d="M12 21l-4-9h8z"/></svg></button>`
     + `<div class="plan-outils"><button class="btn-icone petit" data-plan-edit="${lieu.id}" aria-label="Modifier le plan">${icone("pencil")}</button>
@@ -738,7 +495,7 @@ function rafraichir() {
 
 // ---------- 5. Affichage ----------
 // v0.9 : accueil = lieu principal (plan + pièces en puces) + autres lieux en tuiles + récents ;
-// dans un endroit = en-tête (← nom, chemin, loupe, ⋯), visuel (croquis / façade / plan), contenants
+// dans un endroit = en-tête (← nom, chemin, loupe, ⋯), visuel (vue de face / plan), contenants
 // en tuiles (aperçu du contenu), objets en lignes. Le plan n'est montré que dans un lieu ou une pièce.
 
 const vignette = e => e.photo
@@ -848,7 +605,7 @@ function afficherAccueil() {
   afficherTete(cur);
   // Le plan d'accueil a pu être posé dans la carte du lieu principal : on le remet à sa place avant de redessiner
   $("facade").before($("plan"));
-  ["plan", "facade", "croquis-vue", "fab", "ajout-rapide"].forEach(i => { $(i).hidden = true; });
+  ["plan", "facade", "fab", "ajout-rapide"].forEach(i => { $(i).hidden = true; });
   const ici = cur && onglet === "maison";
   $("zone-recherche").hidden = ici && !rechercheIci && !q;
   $("recherche").placeholder = ici ? `Chercher dans ${cur.nom}` : "Où est… ?";
@@ -901,9 +658,8 @@ function afficherMaison() {
 // Dans un endroit : son visuel puis son contenu
 function afficherDans(cur) {
   $("liste").dataset.depot = cur.id;
-  const fac = trouverFacade(cur);
-  if (cur.croquis) afficherCroquisVue(cur);
-  else if (fac && (colonnesValides(fac.meuble).length || facadeEdition === fac.meuble.id)) { $("facade").hidden = false; afficherFacade(fac); }
+  const vue = trouverVue(cur);
+  if (vue) afficherVue(vue);
   else if (cur.type === "lieu" || cur.type === "piece") afficherPlan(cur, false);
   const kids = enfants(cur.id), conts = kids.filter(estContenant), objs = kids.filter(e => !estContenant(e));
   const aDeplier = conts.some(e => enfants(e.id).length);
@@ -1010,7 +766,7 @@ function ouvrirFiche(id) {
   const kids = enfants(id), anc = ancetres(e), cont = estContenant(e);
   // Visuels en option (menu ⋯) : rien ne pousse à les créer, on les retire en un geste
   const lieuTop = e.type === "lieu" && !e.parent;
-  const fac = e.type === "meuble" ? (e.facade ? "facade-retirer" : "facade-ajout") : "";
+  const vueOk = e.type === "meuble" || !!e.vue;
   ouvrirVoile(`
     ${e.photo ? `<img class="f-photo" src="${e.photo}" alt="">` : ""}
     <div class="f-tete">${e.photo ? "" : vignette(e)}
@@ -1020,9 +776,8 @@ function ouvrirFiche(id) {
           <button data-action="modifier">${icone("pencil")}Modifier</button>
           ${kids.length ? `<button data-action="verifier">${icone("check")}Vérifier le contenu</button>` : ""}
           ${lieuTop ? `<button data-action="plan-dessiner">${icone("polygon")}${planVide(e.plan) ? "Dessiner le plan" : "Modifier le plan"}</button>` : ""}
-          ${fac ? `<button data-action="${fac}">${icone("case")}${e.facade ? "Retirer la vue de face" : "Vue de face"}</button>` : ""}
-          ${cont ? `<button data-action="croquis">${icone("brush")}${e.croquis ? "Modifier le croquis" : "Croquis"}</button>` : ""}
-          ${e.croquis ? `<button data-action="croquis-retirer">${icone("eraser")}Retirer le croquis</button>` : ""}
+          ${vueOk ? `<button data-action="vue-modifier">${icone("case")}${e.vue ? "Modifier la vue de face" : "Vue de face"}</button>` : ""}
+          ${e.vue ? `<button data-action="vue-retirer">${icone("x")}Retirer la vue de face</button>` : ""}
           <button data-action="sortir" class="danger">${icone("archive")}Sortir de l'inventaire</button>
         </div></div>
       <button class="btn-icone" data-action="fermer" aria-label="Fermer">${icone("x")}</button>
@@ -1328,8 +1083,7 @@ function ouvrirEndroit(id) {
   if (!e) { fermerVoile(); return; }
   const anc = ancetres(e), chaine = [e, ...[...anc].reverse()], lieu = anc[0] || e;
   const plan = planVide(lieu.plan) ? null : lieu.plan;
-  const iM = chaine.findIndex(x => x.facade), meuble = iM > 0 ? chaine[iM] : null;
-  const cols = meuble ? colonnesValides(meuble) : [];
+  const iM = chaine.findIndex(x => x.vue), meuble = iM > 0 ? chaine[iM] : null;
   let b0 = null, b1 = null, svg = "";
   if (plan) {
     const c = cadrage(plan, chaine.map(x => x.id)), rot = lireRotation(lieu.id), ctr = centrePlan(plan);
@@ -1340,12 +1094,13 @@ function ouvrirEndroit(id) {
     <div class="f-chemin">${icone("map-pin")}<span>${echapper(cheminTexte(e) || "Tout en haut")}</span></div>
     <div class="scene" id="scene">
       ${svg ? `<div class="sc-plan">${svg}</div>` : ""}
-      ${cols.length ? `<div class="sc-facade"${svg ? " hidden" : ""}>${facadeHTML(cols, { focus: chaine[iM - 1].id, objet: e.id, ratio: meuble.facade.ratio, largeur: meuble.facade.largeur })}</div>` : ""}
-      ${!svg && !cols.length ? `<p class="vide">Pas de plan pour ce lieu</p>` : ""}
+      ${meuble ? `<div class="sc-facade"${svg ? " hidden" : ""}>${vueHTML(meuble.vue, optionsVue({ W: 330, maxH: 260, focus: chaine[iM - 1].id, objet: e.id }))}</div>` : ""}
+      ${!svg && !meuble ? `<p class="vide">Pas de plan pour ce lieu</p>` : ""}
     </div>
     <div class="f-actions"><button class="btn plein" data-action="ouvrir">${icone("map-pin")}Y aller</button></div>`, "endroit", id);
-  const scene = $("scene"), sv = scene.querySelector("svg"), fa = scene.querySelector(".sc-facade");
-  const montrerFacade = () => { if (fa && fa.hidden) { fa.hidden = false; fa.classList.add("apparait"); vibrer("tic"); } };
+  const scene = $("scene"), sv = scene.querySelector(".sc-plan svg"), fa = scene.querySelector(".sc-facade");
+  const montrerFacade = () => { if (fa && fa.hidden) { fa.hidden = false; fa.classList.add("apparait"); ajusterEtiquettes(fa); vibrer("tic"); } };
+  if (fa && !fa.hidden) ajusterEtiquettes(fa);
   const fin = () => { cancelAnimationFrame(animEndroit); clearTimeout(animEndroit); if (sv) sv.setAttribute("viewBox", boxTexte(b1)); montrerFacade(); };
   scene.addEventListener("click", fin);
   if (!sv || animationsReduites()) { fin(); return; }
@@ -1433,7 +1188,6 @@ function finirVerifier() {
   afficherToast(manquants ? `${manquants} introuvable${manquants > 1 ? "s" : ""}` : "Tout est là", null);
 }
 
-let minuteurNomCase = null;
 let ignorerClic = false;   // juste après un glisser, le « clic » du lâcher ne doit rien ouvrir
 document.addEventListener("click", ev => {
   if (ignorerClic) { ev.preventDefault(); ev.stopPropagation(); return; }
@@ -1487,15 +1241,12 @@ document.addEventListener("click", ev => {
       else if (a === "retirer-facture") { form.facture = ""; majFactureForm(); }
       else if (a === "deplacer") remplacer("deplacer=" + voileId);
       else if (a === "plan-dessiner") remplacer("plan=" + voileId);
-      else if (a === "facade-ajout") { const id = voileId; fermerVoile(); naviguer("dans=" + id); naviguer("modeles"); }
-      else if (a === "facade-retirer") {   // les cases restent (de vrais éléments) : seul le dessin part
+      else if (a === "vue-modifier") remplacer("vue=" + voileId);
+      else if (a === "vue-retirer") {   // seul le dessin part : les éléments reliés restent
         const e = elements.get(voileId);
-        facadeEdition = "";
-        ecrire([{ ...e, facade: null }]);
+        ecrire([{ ...e, vue: null }]);
         afficherToast("Vue de face retirée", () => ecrire([e]));
       }
-      else if (a === "croquis") remplacer("croquis=" + voileId);
-      else if (a === "croquis-retirer") { const e = elements.get(voileId); ecrire([{ ...e, croquis: null }]); afficherToast("Croquis retiré", () => ecrire([e])); }
       else if (a === "ouvrir") {
         const e = elements.get(voileId);
         if (estContenant(e)) remplacer("dans=" + e.id);
@@ -1504,16 +1255,8 @@ document.addEventListener("click", ev => {
       else if (a === "photo") $("f-fichier").click();
       else if (a === "retirer-photo") { form.photo = ""; majPhotoForm(); }
       else if (a === "enreg-autre") enregistrerFormulaire(true);
-      else if (a === "case-suppr") supprimerCase(voileId);
-      else if (a === "case-dessous") {
-        const { ci, ki } = form, m = meubleFacade();
-        const k = colonnesValides(m)[ci].cases[ki], c = nouvelleCase(m, k.genre, genresDe(colonnesValides(m)));
-        majFacade(cols => cols[ci].cases.splice(ki + 1, 0, { id: c.id, h: 1, genre: k.genre }), [c]);
-        retour();
-      }
       return;
     }
-    if ((b = el("[data-modele]"))) { appliquerModele(b.dataset.modele); return; }
     if ((b = el("[data-raison]"))) { archiver(voileId, b.dataset.raison); return; }
     if ((b = el("[data-couleur]"))) {
       form.couleur = b.dataset.couleur;
@@ -1531,17 +1274,6 @@ document.addEventListener("click", ev => {
       const d = $("f-date").value ? new Date($("f-date").value + "T12:00") : new Date();
       d.setFullYear(d.getFullYear() + +b.dataset.ans);
       $("f-garantie").value = d.toISOString().slice(0, 10);
-      return;
-    }
-    if (voileType === "case" && (b = el("[data-genre], [data-haut], [data-larg]"))) {
-      const { ci, ki } = form;
-      majFacade(cols => {
-        const k = cols[ci].cases[ki];
-        if (b.dataset.genre) k.genre = b.dataset.genre;
-        if (b.dataset.haut) k.h = +b.dataset.haut;
-        if (b.dataset.larg) cols[ci].w = +b.dataset.larg;
-      });
-      ouvrirCase(ci, ki);
       return;
     }
     if ((b = el("[data-ouvrir-k]"))) {   // une puce « Contient » de la fiche
@@ -1585,7 +1317,6 @@ document.addEventListener("click", ev => {
     return;
   }
   if ((b = el("[data-ajout-type]"))) { typeAjout = b.dataset.ajoutType; aller("ajouter="); return; }
-  if ((b = el("[data-croquis-edit]"))) { aller("croquis=" + b.dataset.croquisEdit); return; }
   if (el("[data-action='remonter']")) { retour(); return; }   // flèche ← : remonter d'un cran
   if (el("[data-action='nord']")) {   // boussole : le plan revient doucement au nord
     const svg = $("plan").querySelector(".plan-vue"), lieu = $("plan").dataset.lieu, r0 = Number(svg?.dataset.rot) || 0;
@@ -1606,28 +1337,15 @@ document.addEventListener("click", ev => {
   if ((b = el("[data-fiche]"))) { aller("fiche=" + b.dataset.fiche); return; }
   if ((b = el("[data-plan-edit]"))) { aller("plan=" + b.dataset.planEdit); return; }
   // Vue de face
-  if ((b = el("[data-ouvre]")) && !facadeEdition) {
+  if ((b = el("[data-ouvre]"))) {
     const e = elements.get(b.dataset.ouvre);
     if (e) estContenant(e) ? aller("dans=" + e.id) : aller("fiche=" + e.id);
     return;
   }
-  if ((b = el("[data-case]"))) {
-    facadeEdition ? aller(`case=${b.dataset.ci}-${b.dataset.ki}`) : aller("dans=" + b.dataset.case);
-    return;
-  }
-  if ((b = el("[data-fa]"))) {
-    const a = b.dataset.fa, m = meubleFacade();
-    if (a === "modele") aller("modeles");
-    else if (a === "modifier") { facadeEdition = m.id; afficherAccueil(); }
-    else if (a === "fini") { facadeEdition = ""; afficherAccueil(); }
-    else if (a === "colonne") {
-      const c = nouvelleCase(m, "etagere", genresDe(colonnesValides(m)));
-      majFacade(cols => cols.push({ w: 1, cases: [{ id: c.id, h: 1, genre: "etagere" }] }), [c]);
-    } else if (a === "ajout-case") {
-      const ci = +b.dataset.ci, cols0 = colonnesValides(m), der = cols0[ci].cases.at(-1);
-      const c = nouvelleCase(m, der.genre, genresDe(cols0));
-      majFacade(cols => cols[ci].cases.push({ id: c.id, h: 1, genre: der.genre }), [c]);
-    }
+  if ((b = el("[data-vue-edit]"))) { aller("vue=" + b.dataset.vueEdit); return; }
+  if ((b = el(".vf [data-lien]"))) {   // case reliée de la vue de face : l'ouvrir
+    const e = elements.get(b.dataset.lien);
+    if (e) estContenant(e) ? aller("dans=" + e.id) : aller("fiche=" + e.id);
     return;
   }
   if (el("[data-action='plan-replier']")) { changerReglage("planReplie", !reglages.planReplie); afficherAccueil(); return; }
@@ -1666,11 +1384,6 @@ document.addEventListener("input", ev => {
   else if (ev.target.id === "recherche") afficherAccueil();
   else if (ev.target.id === "archive-cherche") afficherArchive();
   else if (ev.target.id === "f-tags") majSuggestions();
-  else if (ev.target.id === "c-nom") {   // nom d'une case : enregistré après une petite pause
-    clearTimeout(minuteurNomCase);
-    const id = voileId, nom = ev.target.value.trim();
-    minuteurNomCase = setTimeout(() => { const e = elements.get(id); if (e && nom && e.nom !== nom) ecrire([{ ...e, nom }]); }, 500);
-  }
 });
 document.addEventListener("change", ev => {
   if (ev.target.dataset.verif) vibrer("tic");
@@ -1795,7 +1508,7 @@ function chercherCible() {
   const g = glisse;
   const sous = document.elementFromPoint(g.x, g.y);
   let c = sous && elementVise(sous.closest(".ligne") || sous.closest(".tuile") || sous.closest(".fil-bout") || sous.closest(".puce-piece") || sous.closest(".cl-tete") || sous.closest(".plan-vue [data-lien]")
-    || sous.closest(".fa-boite.contenant") || sous.closest(".fa-case[data-case]"));
+    || sous.closest(".vf-puce.contenant") || sous.closest(".vf [data-lien]"));
   // Ailleurs sur la liste (ou sur l'en-tête de l'endroit ouvert) : ranger ici
   if (!c && sous && (sous.closest("#liste") || sous.closest("#tete")) && !$("liste").hidden) c = $("liste");
   const id = c ? cibleId(c) : null;
@@ -1985,17 +1698,6 @@ const COLONNES_ARCHIVE = [
   { header: "Dans (ID)", key: "parent", width: 12 },
   { header: "Avec (ID)", key: "avec", width: 12 }
 ];
-// Une case Excel garde 32 767 caractères au plus : un gros croquis perd un point sur deux jusqu'à rentrer
-function croquisPourExcel(c) {
-  let s = JSON.stringify(c), traits = c.traits;
-  while (s.length > 32000 && traits.length) {
-    traits = traits.map(t => { const p = t.d.split(" "); return { ...t, d: p.filter((x, i) => i % 2 === 0 || i === p.length - 1).join(" ") }; });
-    if (JSON.stringify(traits) === JSON.stringify(c.traits)) traits = traits.slice(0, Math.floor(traits.length / 2));
-    s = JSON.stringify({ ...c, traits });
-    c = { ...c, traits };
-  }
-  return s;
-}
 const iso = ms => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 function ligneXL(e) {
   const der = e.historique[e.historique.length - 1];
@@ -2026,11 +1728,11 @@ $("btn-export").addEventListener("click", async () => {
       .flatMap(e => [e, ...[...elements.values()].filter(x => x.archive?.avec === e.id)]);
     if (sortis.length) ajouterFeuille(wb, "Archive", COLONNES_ARCHIVE, sortis.map(ligneXL), { hauteur: 21, figer: 2 });
     // Plans : un onglet à part, le plan en texte (JSON) pour pouvoir le réimporter tel quel
-    const plans = [...elements.values()].filter(e => !planVide(e.plan) || e.facade || e.croquis);
+    const plans = [...elements.values()].filter(e => !planVide(e.plan) || e.vue);
     if (plans.length) ajouterFeuille(wb, "Plans", [
       { header: "Nom", key: "nom", width: 24 }, { header: "ID", key: "id", width: 12 },
-      { header: "Plan", key: "plan", width: 40 }, { header: "Façade", key: "facade", width: 40 }, { header: "Croquis", key: "croquis", width: 40 }
-    ], plans.map(e => ({ nom: e.nom, id: e.id, plan: planVide(e.plan) ? "" : JSON.stringify(e.plan), facade: e.facade ? JSON.stringify(e.facade) : "", croquis: e.croquis ? croquisPourExcel(e.croquis) : "" })), { hauteur: 21 });
+      { header: "Plan", key: "plan", width: 40 }, { header: "Vue de face", key: "vue", width: 40 }
+    ], plans.map(e => ({ nom: e.nom, id: e.id, plan: planVide(e.plan) ? "" : JSON.stringify(e.plan), vue: e.vue ? JSON.stringify(e.vue) : "" })), { hauteur: 21 });
     await telechargerClasseur(wb, NOM_APPLI);
   } catch (err) { afficherToast("Export impossible : " + err.message, null); }
 });
@@ -2043,14 +1745,13 @@ $("fichier-import").addEventListener("change", async ev => {
   try {
     const wb = await lireClasseur(f);
     const plans = new Map();
-    const facades = new Map(), croquis = new Map();
+    const vues = new Map();
     const lireJSON = c => { try { const t = String(c.text || "").trim(); return t ? JSON.parse(t) : null; } catch (e) { return null; } };   // illisible : ignoré
     wb.getWorksheet("Plans")?.eachRow((rang, n) => {
       if (n === 1) return;
       const id = String(rang.getCell(2).text).trim();
       plans.set(id, lireJSON(rang.getCell(3)));
-      facades.set(id, lireJSON(rang.getCell(4)));
-      croquis.set(id, lireJSON(rang.getCell(5)));
+      vues.set(id, lireJSON(rang.getCell(4)));   // ancienne « Façade » en colonnes : ignorée par normaliserVue
     });
     const typeDe = t => ORDRE_TYPES.find(k => simplifier(TYPES[k].nom) === simplifier(t) || k === simplifier(t)) || "objet";
     const cleDe = (table, t) => Object.keys(table).find(k => simplifier(table[k]) === simplifier(t) || k === simplifier(t)) || "";
@@ -2091,7 +1792,7 @@ $("fichier-import").addEventListener("change", async ev => {
     const avant = new Map(elements);
     effacer(anciens);
     // Gardés depuis l'appli (pas dans le fichier) : historique, date de création, photo de facture
-    ecrire(lus.map(l => normaliser(l.id, { ...l, parent: l.parentId, plan: plans.get(l.id), facade: facades.get(l.id), croquis: croquis.get(l.id),
+    ecrire(lus.map(l => normaliser(l.id, { ...l, parent: l.parentId, plan: plans.get(l.id), vue: vues.get(l.id),
       achat: { ...l.achat, facture: avant.get(l.id)?.achat?.facture || "" },
       historique: avant.get(l.id)?.historique || [], cree: avant.get(l.id)?.cree || Date.now() })));
     afficherToast(`${lus.length} éléments importés`, null);

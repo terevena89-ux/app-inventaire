@@ -493,84 +493,98 @@ button.reg:active { background: var(--appui); }
 .pe-dim:focus { border-color: var(--accent); }
 .pe-m2 { margin-left: auto; color: var(--texte); font-weight: 700; }
 
-/* ---------- Vue de face d'un meuble ---------- */
-.facade-zone { position: relative; margin: 0 10px 8px; padding-bottom: 2px; }
-.fa-meuble { position: relative; margin: 0 auto; max-width: 100%; }
-.fa-cadre { display: flex; gap: 3px; padding: 4px; border: 2px solid var(--meuble); border-radius: 6px; background: var(--sol); }
-.fa-col { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.fa-case { position: relative; display: flex; flex-direction: column; min-height: 30px; padding: 3px 5px; border: 1px solid var(--mur);
-  border-radius: 3px; overflow: hidden; cursor: pointer; }
-.fa-case.g-etagere { border: 0; border-bottom: 3px solid var(--mur); border-radius: 0; }
-.fa-case.g-tiroir::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 22px; height: 3px; margin-left: -11px; border-radius: 2px; background: var(--mur); }
-.fa-case.g-penderie { padding-top: 22px; }
-.fa-case.g-penderie .fa-nom { position: absolute; top: 2px; left: 5px; }
-.fa-case.g-penderie::before { content: ""; position: absolute; left: 6px; right: 6px; top: 17px; height: 2px; background: var(--mur); }
-.fa-case.g-porte::after { content: ""; position: absolute; right: 6px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--mur); }
-.fa-case.g-dessus { border-radius: 8px; background: var(--fond); }
-.fa-case.g-dessous { border-style: dashed; }
-.fa-case.actif { outline: 2px solid var(--accent); outline-offset: -1px; background: var(--accent-doux); }
-.fa-case.cible, .fa-boite.cible { outline: 2px dashed var(--accent); outline-offset: -1px; background: var(--accent-doux); }
-.fa-nom { font-size: 11px; font-weight: 700; color: var(--discret); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 13px; }
-.fa-contenu { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 3px; margin-top: 2px; overflow: hidden; min-height: 0; }
-.fa-boite { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; height: 20px; padding: 0 5px; border: 1px solid var(--meuble);
-  border-radius: 3px; background: var(--carte); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fa-boite.contenant { border-width: 1.5px; font-weight: 600; }
-.fa-boite img { width: 15px; height: 15px; object-fit: cover; border-radius: 2px; flex: none; }
-.fa-boite[class*="coul-"] { border-left: 4px solid var(--cf); }
-.fa-boite.actif { background: var(--accent-fond); border-color: var(--accent-fond); color: #fff; }
-.facade-zone .plan-outils { top: auto; bottom: 6px; right: 6px; }   /* en bas : les noms des cases sont en haut */
-.fa-cadre.edition { gap: 0; }
-.fa-cadre.edition .fa-col { gap: 0; }
-.fa-cadre.edition .fa-case { outline: 1px dashed var(--accent); outline-offset: -2px; }
-.fa-plus { flex: none; height: 24px; display: grid; place-items: center; border: 1px dashed var(--accent); border-radius: 3px; color: var(--accent); }
-.fa-plus .ic { width: 14px; height: 14px; }
-.fa-barre { display: flex; gap: 6px; margin-top: 22px; }
-.fa-barre .btn { flex: 1; padding: 0 8px; }
-.fa-cadre.mini { pointer-events: none; padding: 2px; gap: 2px; border-width: 1.5px; }
-.fa-cadre.mini .fa-col { gap: 2px; }
-.fa-cadre.mini .fa-case { min-height: 0; padding: 0; }
-.fa-cadre.mini .fa-nom { display: none; }
-.fa-cadre.mini .fa-case.g-tiroir::after { bottom: 2px; width: 10px; height: 2px; margin-left: -5px; }
-.fa-cadre.mini .fa-case.g-penderie::before { top: 5px; }
-.fa-modeles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
-.fa-modeles button { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--trait); border-radius: 10px; font-size: 12px; text-align: center; }
-.fa-modeles button:active { background: var(--appui); }
-.c-genres { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 8px; }
-.c-genres button { height: 30px; padding: 0 10px; border: 1px solid var(--trait); border-radius: 15px; font-size: 13px; }
-.c-genres button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-doux); color: var(--accent); font-weight: 700; }
-/* Séparateurs et poignées à tirer (mode modifier) */
-.fa-sep { flex: none; position: relative; touch-action: none; }
-.fa-sep.h { height: 16px; cursor: row-resize; }
-.fa-sep.v { width: 16px; cursor: col-resize; }
-.fa-sep::after { content: ""; position: absolute; border-radius: 2px; background: var(--accent); opacity: .5; }
-.fa-sep.h::after { left: 25%; right: 25%; top: 5px; height: 6px; }
-.fa-sep.v::after { top: 25%; bottom: 25%; left: 5px; width: 6px; }
-.fa-tire { position: absolute; touch-action: none; z-index: 2; }
-.fa-tire::after { content: ""; position: absolute; background: var(--accent-fond); border-radius: 4px; }
-.fa-tire.droite { top: 20%; bottom: 20%; right: -10px; width: 24px; cursor: ew-resize; }
-.fa-tire.droite::after { left: 9px; top: 25%; bottom: 25%; width: 6px; }
-.fa-tire.bas { left: 20%; right: 20%; bottom: -14px; height: 28px; cursor: ns-resize; }
-.fa-tire.bas::after { top: 11px; left: 25%; right: 25%; height: 6px; }
-.fa-tire.coin { right: -10px; bottom: -18px; width: 40px; height: 40px; cursor: nwse-resize; }
-.fa-tire.coin::after { left: 8px; top: 8px; width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--carte); box-shadow: var(--ombre); }
-.fa-tire.tire::after, .fa-sep.tire::after { opacity: 1; filter: brightness(1.1); }
+/* ---------- Vue de face d'un meuble (vue.js) : consultation ---------- */
+.facade-zone { position: relative; margin: 0 10px 8px; }
+.facade-zone .plan-outils { position: static; justify-content: flex-end; margin-top: 4px; }   /* sous le dessin : elles cachaient la case du bas */
+.vf-hote { display: flex; justify-content: center; padding: 8px; border-radius: 14px; background: var(--carte); box-shadow: var(--ombre-douce); }
+.vf { position: relative; flex: none; border: 2px solid var(--meuble); border-radius: 6px; background: var(--sol); overflow: hidden; }
+.vf-grille { position: absolute; inset: 0; display: grid; }
+.vf-case, .vf-forme, .vf-etiq { position: relative; display: flex; flex-direction: column; gap: 2px; min-width: 0; min-height: 0; padding: 3px 4px; overflow: hidden; }
+.vf-case { border: 1px solid var(--mur); margin: -0.5px; }
+.vf-forme { position: absolute; border: 1.5px solid var(--meuble); background: var(--sol); }
+.vf-forme.t-cercle { border-radius: 50%; align-items: center; justify-content: center; text-align: center; }
+.vf-etiq { position: absolute; }
+.vf-etiq.sur-ligne { justify-content: flex-end; }
+.vf .lie { cursor: pointer; }
+.vf .lie:active { background: var(--appui); }
+.vf-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.vf-poly { fill: var(--sol); stroke: var(--meuble); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.vf-trait { stroke: var(--meuble); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.vf-poly.actif { fill: var(--accent-doux); stroke: var(--accent); }
+.vf-trait.actif { stroke: var(--accent); }
+/* Genres : décor discret */
+.vf-case.g-etagere { border-width: 0 0 3px; border-color: var(--mur); }
+.vf-forme.g-etagere { border-bottom-width: 4px; }
+.vf .g-tiroir::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 20px; height: 3px; margin-left: -10px; border-radius: 2px; background: var(--mur); }
+.vf .g-penderie { padding-top: 14px; }
+.vf .g-penderie::before { content: ""; position: absolute; left: 6px; right: 6px; top: 7px; height: 2px; background: var(--mur); }
+.vf .g-porte::after { content: ""; position: absolute; right: 5px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--mur); }
+.vf-case.g-dessus, .vf-forme.g-dessus { background: var(--fond); }
+.vf-case.g-dessous, .vf-forme.g-dessous { border-style: dashed; }
+.vf .actif { background: var(--accent-doux); outline: 2px solid var(--accent); outline-offset: -2px; z-index: 1; }
+.vf .cible { background: var(--accent-doux); outline: 2px dashed var(--accent); outline-offset: -2px; z-index: 1; }
+.vf-nom { flex: none; font-size: 11px; font-weight: 700; color: var(--discret); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.vf .actif > .vf-nom { color: var(--accent); }
+/* Étiquettes du contenu : elles restent dans la case (ce qui ne tient pas devient « +N ») */
+.vf-contenu { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 3px; overflow: hidden; max-width: 100%; }
+.vf-puce { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; height: 19px; padding: 0 5px; border: 1px solid var(--trait);
+  border-radius: 5px; background: var(--carte); font-size: 11px; line-height: 1; cursor: pointer; }
+.vf-puce > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vf-puce img { width: 14px; height: 14px; object-fit: cover; border-radius: 2px; flex: none; }
+.vf-puce.contenant { border-color: var(--meuble); font-weight: 600; }
+.vf-puce[class*="coul-"] { border-left: 4px solid var(--cf); }
+.vf-puce.actif { background: var(--accent-fond); border-color: var(--accent-fond); color: #fff; }
+.vf-puce.vf-plus { border-style: dashed; color: var(--discret); font-weight: 700; cursor: default; }
+.vf-puce.cible { outline: 2px dashed var(--accent); }
+.vf.mini { border-width: 1.5px; border-radius: 3px; }
+.vf.mini .vf-case, .vf.mini .vf-forme { padding: 0; }
+.vf.mini .g-tiroir::after { bottom: 2px; width: 8px; height: 2px; margin-left: -4px; }
+.vf.mini .g-penderie { padding-top: 0; }
+.vf.mini .g-penderie::before { top: 3px; }
+.vf.mini .g-porte::after { width: 3px; height: 3px; right: 2px; }
 
-/* ---------- Croquis (dessin libre) ---------- */
-.croquis-zone { margin: 0 10px 8px; }
-.cq-carte { display: block; width: 100%; padding: 6px; border-radius: 14px; background: var(--carte); box-shadow: var(--ombre-douce); }
-.cq-vue { display: block; width: 100%; max-height: 190px; }
-.cq-traits path { fill: none; stroke: var(--texte); stroke-linecap: round; stroke-linejoin: round; }
-.cq { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--fond); }
-.cq-tete { display: flex; align-items: center; gap: 4px; height: 52px; padding: 0 8px 0 14px; background: var(--carte); border-bottom: 1px solid var(--trait); }
-.cq-tete h2 { flex: 1; min-width: 0; margin: 0; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cq-tete .btn { height: 38px; margin-left: 4px; }
-.cq-toile { flex: 1; min-height: 0; padding: 10px; }
-.cq-svg { display: block; width: 100%; height: 100%; touch-action: none; }
-.cq-fond { fill: var(--carte); stroke: var(--trait); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.cq-bas { display: flex; justify-content: center; gap: 10px; padding: 8px 8px calc(10px + env(safe-area-inset-bottom)); background: var(--carte); border-top: 1px solid var(--trait); }
-.cq-bas button { width: 52px; height: 44px; display: grid; place-items: center; border-radius: 12px; border: 1px solid var(--trait); }
-.cq-bas button i { display: block; border-radius: 50%; background: var(--texte); }
-.cq-bas button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-doux); color: var(--accent); }
+/* ---------- Vue de face : éditeur plein écran ---------- */
+.ve-cadre { fill: var(--sol); stroke: var(--meuble); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.ve-case, .ve-forme { fill: transparent; stroke: var(--mur); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.ve-forme { fill: var(--sol); stroke: var(--meuble); stroke-width: 1.6; }
+.ve-case.g-dessus, .ve-forme.g-dessus { fill: var(--fond); }
+.ve-case.pointille, .ve-forme.g-dessous { stroke-dasharray: 6 4; }
+.ve-case.lie, .ve-forme.lie { fill: color-mix(in srgb, var(--accent-doux) 55%, transparent); }
+.ve-case.sel, .ve-forme.sel { stroke: var(--accent); stroke-width: 2.5; fill: var(--accent-doux); }
+.ve-deco { stroke: var(--mur); stroke-width: 2.5; stroke-linecap: round; fill: none; vector-effect: non-scaling-stroke; pointer-events: none; }
+.ve-deco.plein { fill: var(--mur); stroke: none; }
+.ve-deco.epais { stroke-width: 5; stroke-linecap: butt; }
+.ve-trait { stroke: var(--meuble); stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+.ve-trait.lie { stroke: var(--accent); }
+.ve-trait.sel { stroke: var(--accent); stroke-width: 6; }
+.ve-prise { stroke: transparent; }
+.ve-nom { fill: var(--texte); opacity: .75; font-weight: 700; font-family: var(--police); pointer-events: none; }
+.ve-guide { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 3 3; opacity: .5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.ve-sep, .ve-bord { fill: var(--accent-fond); stroke: var(--carte); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: grab; }
+.ve-tire { fill: var(--accent-fond); opacity: .75; cursor: ns-resize; }
+.ve-svg { touch-action: none; }
+.ve-genres { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+.ve-genres::-webkit-scrollbar { display: none; }
+.ve-genres button { flex: none; height: 30px; padding: 0 10px; border: 1px solid var(--trait); border-radius: 15px; font-size: 13px; }
+.ve-genres button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-doux); color: var(--accent); font-weight: 700; }
+.ve-outils { flex-wrap: wrap; }
+.ve-outils .btn { flex: 1 1 auto; }
+.ve-modeles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ve-modeles button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px; border: 1px solid var(--trait); border-radius: 10px; font-size: 12px; }
+.ve-modeles button:active { background: var(--appui); }
+.ve-modeles .vf { pointer-events: none; }
+.ve-aucun { display: grid; place-items: center; width: 60px; height: 60px; color: var(--discret); }
+
+/* Feuille « Relier à… » (relier.js) */
+.rl { display: flex; flex-direction: column; gap: 6px; min-height: 0; max-height: 50vh; }
+.rl .rl-liste { overflow-y: auto; }
+.rl-champ { flex: 1; min-width: 0; height: 40px; padding: 0 10px; border: 1px solid var(--trait); border-radius: 10px; background: var(--fond); outline: 0; font-size: 15px; }
+.rl-champ:focus { border-color: var(--accent); }
+.rl .recherche { flex: 1; margin: 0; height: 40px; box-shadow: none; background: var(--fond); }
+.rl .pe-ligne .btn { flex: none; }
+.rl-tout[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-doux); color: var(--accent); }
+.d-ligne.barre .d-nom { text-decoration: line-through; color: var(--discret); }
+.d-ligne.barre .ic { color: var(--discret); }
 
 /* ---------- Voir l'endroit ---------- */
 .scene { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; cursor: pointer; }

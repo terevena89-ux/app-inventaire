@@ -1,5 +1,13 @@
 # Inventaire — journal des nouveautés
 
+## 0.9.1 — 2026-11-30
+Nouvelle vue de face, nouveau « Relier ».
+- Vue de face refaite (⋯ du meuble › Vue de face) : un **tableau** au choix (modèles de départ ou « Sans tableau »), colonnes et lignes à ajouter / retirer, largeurs réglées par les petits ronds au-dessus et à gauche ; **fusion** en tirant un bord de la case choisie (Défusionner pour revenir). Par-dessus : **formes libres** rectangle, cercle, polygone (coins à tirer, « + » pour en ajouter), ligne ; à déplacer, étirer, tourner, et aimantées (bords du meuble, lignes du tableau, autres formes). Hauteur du meuble : barre sous le dessin. Genre au choix par case (étagère, tiroir, penderie, porte, dessus, dessous).
+- Une case ou une forme n'est reliée à un élément **que si on le décide** (rien n'est créé tout seul).
+- Consultation : la case reliée montre son contenu ; les étiquettes restent dans la case (« +N » pour ce qui ne tient pas). Toucher une case l'ouvre ; on peut y lâcher un objet glissé.
+- **Relier à…** (plan et vue de face) : seulement les pièces et meubles (plan) ou les cases (vue de face), « Tout » pour le reste de l'inventaire ; pas encore reliés d'abord, déjà reliés **barrés** avec où ils le sont (les toucher les relie ici à la place) ; **Créer ici** crée l'élément et le relie.
+- Retirés : les anciennes vues de face en colonnes (les cases qu'elles avaient créées restent dans la liste) et le croquis.
+
 ## 0.9.0 — 2026-11-27 (branche `refonte`, à essayer)
 Refonte : plus agréable, plus simple, plus « carton ».
 - Nouveau look : fond papier chaud, cartes blanches, contenants en **tuiles** avec un couvercle kraft (ou la couleur choisie), objets en lignes serrées dans une carte.

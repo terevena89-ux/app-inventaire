@@ -11,6 +11,8 @@
 
 const GRILLE = 10;      // aimant des pièces (cm)
 const PAS_MEUBLE = 5;
+import { feuilleLiens } from "./relier.js";
+
 const nid = () => Math.random().toString(36).slice(2, 9);
 const aimant = (v, pas = GRILLE) => Math.round(v / pas) * pas;
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -617,7 +619,7 @@ function brancher() {
     if (b) action(b.dataset.pe, b);
   });
   ed.racine.addEventListener("input", e => {
-    if (e.target.id === "pe-cherche") { listeLiens(e.target.value); return; }
+
     if (!e.target.classList.contains("pe-nom")) return;
     const obj = objet();
     if (!obj) return;
@@ -720,8 +722,8 @@ function action(a, b) {
     memoriser(); obj.pts.splice(2 * ed.sel.coin, 2); ed.sel.coin = null; rattacher(ed.plan, obj.id);
   } else if (a === "coller" && obj) { memoriser(); collerTouchantes(ed.plan, obj); }
   else if (a === "dissocier" && obj) { memoriser(); obj.groupe = nid(); }
-  else if (a === "relier") { listeLiens(""); return; }
-  else if (a === "lien" && obj) { memoriser(); obj.lien = b.dataset.id; }
+  else if (a === "relier" && obj) { listeLiens(); return; }
+
   else return;
   changement(); dessiner(); panneau();
 }
@@ -778,12 +780,28 @@ function catalogue() {
   feuille("Meubles", CATALOGUE.map(c => `<div class="h4 pe-cat-titre">${esc(c.cat)}</div><div class="pe-cat">${c.items.map(([k, nom]) =>
     `<button data-pe="modele" data-mod="${k}">${apercuModele(k)}<span>${esc(nom)}</span></button>`).join("")}</div>`).join(""));
 }
-function listeLiens(q) {
-  const obj = objet();
-  const mots = String(q).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/\s+/).filter(Boolean);
-  const l = ed.o.candidats().filter(c => mots.every(m => c.texte.includes(m)));
-  const lignes = `<button class="d-ligne" data-pe="lien" data-id="">${ic("x")}<span class="d-txt"><span class="d-nom">Ne pas relier</span></span></button>`
-    + l.slice(0, 150).map(c => `<button class="d-ligne${obj && c.id === obj.lien ? " ici" : ""}" data-pe="lien" data-id="${c.id}">${ic(c.ic)}<span class="d-txt"><span class="d-nom">${esc(c.nom)}</span><span class="d-ch">${esc(c.chemin)}</span></span></button>`).join("");
-  if (document.getElementById("pe-cherche")) { ed.bas.querySelector(".pe-liens").innerHTML = lignes; return; }
-  feuille("Relier à…", `<div class="recherche">${ic("search")}<input id="pe-cherche" type="search" placeholder="Chercher"></div><div class="pe-liens">${lignes}</div>`);
+// Relier (feuille commune, relier.js) : pièces et meubles par défaut, « Tout » pour le reste ;
+// un élément déjà relié ailleurs (autre dessin de ce plan, autre plan, vue de face) y est délié.
+function listeLiens() {
+  const obj = objet(), k = ed.sel.k;
+  const locaux = new Map();
+  [...ed.plan.pieces, ...ed.plan.meubles].forEach(x => { if (x !== obj && x.lien) locaux.set(x.lien, "ici, " + (x.nom || ed.o.nom(x.lien) || "un autre dessin")); });
+  const poser = id => {
+    memoriser();
+    if (id) {
+      [...ed.plan.pieces, ...ed.plan.meubles].forEach(x => { if (x !== obj && x.lien === id) x.lien = ""; });
+      ed.o.delier(id);
+    }
+    obj.lien = id;
+    changement(); dessiner(); panneau();
+  };
+  // Un meuble créé ici va dans la pièce (reliée) où il est posé
+  const dans = k === "meuble" ? ed.plan.pieces.find(p => p.lien && dansPoly(obj.x, obj.y, p.pts))?.lien || "" : "";
+  feuilleLiens(ed.bas, {
+    candidats: ed.o.candidats().map(c => locaux.has(c.id) ? { ...c, ailleurs: locaux.get(c.id) } : c),
+    actuel: obj.lien, nomCreer: obj.nom, creerQuoi: k === "piece" ? "Pièce" : "Meuble",
+    choisir: poser,
+    creer: nom => { const id = ed.o.creer(nom, k, dans); if (id) poser(id); },
+    fermer: () => panneau()
+  });
 }
