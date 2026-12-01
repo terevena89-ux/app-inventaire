@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.9.7";
+const VERSION = "v0.10.0";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -41,7 +41,7 @@ const TYPE_PROPOSE = { "": "lieu", lieu: "piece", piece: "meuble", meuble: "obje
 const MAX_HISTO = 20;
 
 let elements = new Map();     // id -> élément
-let donnees = { idees: "" };  // document général (Réglages › Notes)
+let donnees = { idees: "", statuts: [], tagsCouleurs: {} };  // document général : Notes, statuts, couleurs des tags (normaliserDonnees)
 
 const CLE_REGLAGES = "inv-reglages";
 let reglages = { theme: "auto", animations: "completes", vibrations: true };
@@ -79,7 +79,7 @@ function normaliser(id, d) {
     ic: ICONES_CHOIX[d.ic] ? d.ic : "",   // icône au choix (sinon celle du type)
     ordre: d.ordre == null || !Number.isFinite(+d.ordre) ? null : +d.ordre,   // ordre choisi à la main (glisser), sinon tri automatique
     principal: !!d.principal,           // lieu montré en grand sur l'accueil (étoile)
-    etat: ETATS[d.etat] ? d.etat : "",   // pastille : à ranger / introuvable
+    etat: typeof d.etat === "string" && d.etat !== "mobile" ? d.etat : "",   // id d'un statut (donnees.statuts) ; inconnu = ignoré à l'affichage
     mobile: !!d.mobile,                  // objet qui bouge souvent (pas d'endroit fixe)
     quantite: d.quantite === "" || d.quantite == null || !Number.isFinite(+d.quantite) ? null : Math.max(0, Math.round(+d.quantite)),
     achat: normaliserAchat(d.achat),
@@ -88,7 +88,34 @@ function normaliser(id, d) {
       de: String(d.archive.de || ""), avec: String(d.archive.avec || "") } : null
   };
 }
-const ETATS = { aranger: "À ranger", introuvable: "Introuvable" };
+// Statuts et couleurs des tags (v0.10, synchronisés dans le document général).
+// aranger / introuvable / mobile : utilisés par l'appli (Ranger, Vérifier…) → renommables mais pas supprimables.
+// Mobile n'est pas un statut exclusif : il s'ajoute (champ `mobile` de l'élément).
+const PALETTE = { jaune: "#D9A520", ambre: "#E08A1E", orange: "#E8743B", peche: "#E39A7B", corail: "#E0654F", rouge: "#D64541",
+  framboise: "#C2456E", rose: "#D96AA0", mauve: "#B06FC4", violet: "#8A6FD6", lavande: "#9A8FE0", indigo: "#5B6FD0",
+  bleu: "#4A8FD9", ciel: "#3FA7D6", turquoise: "#2BAAA0", menthe: "#3DB389", vert: "#5AA846", olive: "#8C9A35",
+  sapin: "#3E8A62", kaki: "#9A8A55", brun: "#A0704A", taupe: "#8E7F74", ardoise: "#6F7F96", gris: "#8F8F8F" };
+const STATUTS_FIXES = ["aranger", "introuvable", "mobile"];
+const STATUTS_DEFAUT = [{ id: "aranger", nom: "À ranger", couleur: "ambre" }, { id: "introuvable", nom: "Introuvable", couleur: "rouge" },
+  { id: "mobile", nom: "Mobile", couleur: "bleu" }];
+function normaliserDonnees(d = {}) {
+  const vus = new Set(), statuts = [];
+  (Array.isArray(d.statuts) ? d.statuts : []).forEach(s => {
+    const id = String(s?.id || "");
+    if (!id || vus.has(id)) return;
+    vus.add(id);
+    statuts.push({ id, nom: String(s.nom || "").trim().slice(0, 30) || "Statut", couleur: PALETTE[s.couleur] ? s.couleur : "gris" });
+  });
+  STATUTS_DEFAUT.forEach(s => { if (!vus.has(s.id)) statuts.push({ ...s }); });
+  const tagsCouleurs = {};
+  Object.entries(d.tagsCouleurs && typeof d.tagsCouleurs === "object" ? d.tagsCouleurs : {}).forEach(([t, c]) => { if (PALETTE[c]) tagsCouleurs[t] = c; });
+  return { idees: String(d.idees || ""), statuts, tagsCouleurs };
+}
+const statutDe = id => id ? donnees.statuts.find(s => s.id === id) || null : null;
+const statutsExclusifs = () => donnees.statuts.filter(s => s.id !== "mobile");
+const couleurHex = c => PALETTE[c] || "";
+const couleurTag = t => couleurHex(donnees.tagsCouleurs[t]) || "var(--accent)";
+donnees = normaliserDonnees(donnees);
 const COULEURS = ["blanc", "beige", "jaune", "orange", "corail", "rouge", "rose", "violet", "bleu", "marine", "turquoise", "vert", "sapin", "marron", "gris", "noir"];
 // Icônes au choix (v0.9.2, Tabler « i-… » dans icones.svg) : contenants puis objets par thème
 const ICONES_GROUPES = [
@@ -157,7 +184,7 @@ function sauverDemo() {
 function demarrerDemo() {
   try {
     const d = JSON.parse(localStorage.getItem("inv-demo")) || {};
-    donnees = { idees: String(d.donnees?.idees || "") };
+    donnees = normaliserDonnees(d.donnees || {});
     elements = new Map((d.elements || []).map(e => [e.id, normaliser(e.id, e)]));
   } catch (e) { /* on part de zéro */ }
   $("compte-info").textContent = "Mode démo : données sur cet appareil seulement.";
@@ -181,8 +208,9 @@ function demarrerFirebase() {
     onSnapshot(refDonnees(), { includeMetadataChanges: true }, snap => {
       metaDonnees = snap.metadata; majSynchro();
       if (snap.exists()) {
-        donnees = { idees: String(snap.data().idees || "") };
+        donnees = normaliserDonnees(snap.data());
         NotesIdees.maj(donnees.idees);
+        if (charge) rafraichir();   // statuts / couleurs changés sur l'autre appareil
       }
     });
     let charge = false;
@@ -282,7 +310,7 @@ function descendants(id) {
 let dansId = "";
 let hashActuel = "";   // adresse de l'écran affiché (sans le #)
 let hashSous = "";     // écran de base sous une fenêtre (fiche, réglages…) : on y revient en la fermant
-const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "boite", "plan", "vue", "reglages", "theme", "archive"];
+const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "boite", "plan", "vue", "reglages", "theme", "archive", "etiquettes"];
 const cleDe = h => String(h).split("=")[0];
 function naviguer(adresse) {
   if (history.state?.socle) history.pushState({ appli: 1 }, "", "#" + adresse);   // ré-armer le retour
@@ -293,10 +321,10 @@ const aller = naviguer, remplacer = naviguer;
 // Que fait « retour » maintenant ? (null = rien, on peut quitter l'appli)
 function cibleRetour() {
   const cle = cleDe(hashActuel);
-  if (cle === "theme" || cle === "archive") return "reglages";
+  if (cle === "theme" || cle === "archive" || cle === "etiquettes") return "reglages";
   // Pop-up des boîtes : une fiche ouverte par-dessus revient à la boîte ; une sous-boîte revient à la boîte d'avant
   if (cle === "boite" && pileBoites.length > 1) return "boite=" + pileBoites.at(-2).id;
-  if (cle !== "boite" && !["plan", "vue", "reglages", "theme", "archive"].includes(cle) && COUCHES.includes(cle) && pileBoites.length) return "boite=" + pileBoites.at(-1).id;
+  if (cle !== "boite" && !["plan", "vue", "reglages", "theme", "archive", "etiquettes"].includes(cle) && COUCHES.includes(cle) && pileBoites.length) return "boite=" + pileBoites.at(-1).id;
   if (COUCHES.includes(cle)) return COUCHES.includes(cleDe(hashSous)) ? "" : hashSous;
   if ($("recherche").value.trim() || filtre || rechercheIci) return "effacer";
   if (onglet !== "maison") return dansId ? "dans=" + dansId : "";
@@ -308,6 +336,7 @@ function cibleRetour() {
 }
 function retour() {
   if (document.querySelector(".visionneuse")) { document.querySelectorAll(".visionneuse").forEach(v => v.remove()); return true; }
+  if (cleDe(hashActuel) === "etiquettes" && etiq.multi) { etiq.multi = ""; etiq.coches.clear(); etiq.cherche = ""; afficherEtiquettes(); return true; }
   const c = cibleRetour();
   if (c === null) return false;
   if (c === "effacer") { $("recherche").value = ""; filtre = ""; rechercheIci = false; afficherAccueil(); return true; }
@@ -323,7 +352,7 @@ window.addEventListener("popstate", ev => {
 history.replaceState({ socle: 1 }, "", location.href);
 history.pushState({ appli: 1 }, "", location.href);
 
-const MODALES = ["reglages", "theme", "archive"];
+const MODALES = ["reglages", "theme", "archive", "etiquettes"];
 function montrer(nom) {
   document.querySelectorAll(".ecran").forEach(e => {
     const n = e.id.slice(6);
@@ -332,11 +361,28 @@ function montrer(nom) {
 }
 
 let voileType = "", voileId = "";
-function ouvrirVoile(html, type, id = "") {
-  $("voile").innerHTML = `<div class="feuille">${html}</div>`;
+function ouvrirVoile(html, type, id = "", classe = "") {
+  // Redessin du même pop-up (données changées) : pas de nouvelle animation, on garde l'endroit où on avait défilé
+  const ancien = $("voile").hidden ? null : $("voile").querySelector(".feuille");
+  const meme = ancien && voileType === type && voileId === id;
+  $("voile").innerHTML = `<div class="feuille${classe ? " " + classe : ""}${ancien ? " fixe" : ""}">${html}</div>`;
+  if (meme) $("voile").firstChild.scrollTop = ancien.scrollTop;
   $("voile").hidden = false;
   voileType = type; voileId = id;
+  majViewport();
 }
+// Clavier ouvert (Android) : seule la zone visible rétrécit ; le voile la suit pour que le pop-up se centre au-dessus
+function majViewport() {
+  const v = window.visualViewport, voile = $("voile");
+  if (!v || voile.hidden) return;
+  voile.style.top = v.offsetTop + "px";
+  voile.style.height = v.height + "px";
+  // La case où l'on tape reste visible quand le pop-up rapetisse
+  const a = document.activeElement;
+  if (a && voile.contains(a) && a.matches("input, textarea")) setTimeout(() => a.scrollIntoView({ block: "nearest" }), 60);
+}
+window.visualViewport?.addEventListener("resize", majViewport);
+window.visualViewport?.addEventListener("scroll", majViewport);
 function fermerVoile() { cancelAnimationFrame(animEndroit); clearTimeout(animEndroit); $("voile").hidden = true; $("voile").innerHTML = ""; voileType = voileId = ""; form = null; }
 
 function router() {
@@ -348,7 +394,8 @@ function router() {
   const [cle, val = ""] = h.split("=");
   if (MODALES.includes(cle)) {
     fermerVoile(); montrer(cle);
-    if (cle === "reglages") afficherReglages(); else if (cle === "archive") afficherArchive(); else afficherTheme();
+    if (cle === "reglages") afficherReglages(); else if (cle === "archive") afficherArchive();
+    else if (cle === "etiquettes") { etiq.ouvert = etiq.menu = etiq.multi = ""; afficherEtiquettes(); } else afficherTheme();
     return;
   }
   montrer("accueil");
@@ -387,7 +434,7 @@ function router() {
   else if (cle !== "plan" && cle !== "vue") fermerVoile();
   // Boîtes en pop-up : gardées sous une fiche ouverte depuis elles ; fermées en changeant d'écran
   if (cle === "boite") afficherPileBoites(val);
-  else if (!COUCHES.includes(cle) || ["plan", "vue", "reglages", "theme", "archive"].includes(cle)) fermerBoites(false);
+  else if (!COUCHES.includes(cle) || ["plan", "vue", "reglages", "theme", "archive", "etiquettes"].includes(cle)) fermerBoites(false);
 }
 // ---------- Relier (plan et vue de face) ----------
 // Un élément n'est relié qu'à un seul dessin dans tout l'inventaire (pièce / meuble d'un plan, case / forme
@@ -516,6 +563,7 @@ window.addEventListener("hashchange", router);
 // Données changées (ici ou sur l'autre appareil) : on redessine sans fermer ce qui est ouvert
 function rafraichir() {
   indexer();
+  if (!$("ecran-etiquettes").hidden && !["etiq-nom", "multi-cherche"].includes(document.activeElement?.id)) afficherEtiquettes();
   if ($("ecran-accueil").hidden) return;
   afficherAccueil();
   if (voileType === "fiche") { if (elements.has(voileId)) ouvrirFiche(voileId); else retour(); }
@@ -532,8 +580,8 @@ const vignette = e => e.photo
   : `<span class="vign t-${e.type}${e.couleur ? " coul-" + e.couleur : ""}">${icone(icDe(e))}</span>`;
 
 // Pastilles (à ranger, introuvable, mobile) et quantité « ×6 »
-const pastillesHTML = e => (e.etat ? `<span class="pastille p-${e.etat}">${ETATS[e.etat]}</span>` : "")
-  + (e.mobile ? `<span class="pastille p-mobile">Mobile</span>` : "");
+const pastilleHTML = s => `<span class="pastille" style="--c:${couleurHex(s.couleur)}">${echapper(s.nom)}</span>`;
+const pastillesHTML = e => [statutDe(e.etat), e.mobile ? statutDe("mobile") : null].filter(Boolean).map(pastilleHTML).join("");
 const qteHTML = e => e.quantite != null ? `<span class="qte">×${e.quantite}</span>` : "";
 // avecChemin : résultat de recherche, l'emplacement complet est écrit en entier (sur 2 lignes s'il le faut).
 // niv : « Tout montrer », ligne décalée selon la profondeur.
@@ -549,7 +597,7 @@ function ligneHTML(e, avecChemin, niv) {
 function tuileHTML(e) {
   return `<div class="tuile${e.couleur ? " coul-" + e.couleur : ""}" data-id="${e.id}" data-k="${e.id}">
     <div class="t-haut">${vignette(e)}<b class="t-nom">${echapper(e.nom)}${qteHTML(e)}</b></div>
-    ${e.etat || e.mobile ? `<span class="t-pastilles">${pastillesHTML(e)}</span>` : ""}
+    ${statutDe(e.etat) || e.mobile ? `<span class="t-pastilles">${pastillesHTML(e)}</span>` : ""}
     ${e.sertA ? `<span class="t-sert">${echapper(e.sertA)}</span>` : ""}
   </div>`;
 }
@@ -565,13 +613,13 @@ function boiteHTML(e) {
 }
 // Puces-filtres sous la recherche (seulement s'il y a quelque chose à montrer)
 let filtre = "";
-const FILTRES = { aranger: ["À ranger", e => e.etat === "aranger"], mobile: ["Mobiles", e => e.mobile], introuvable: ["Introuvables", e => e.etat === "introuvable"] };
+const aLeStatut = (e, id) => id === "mobile" ? e.mobile : e.etat === id;
 function afficherFiltres(visible) {
   const actifs = [...elements.values()].filter(e => !e.archive);
-  const puces = Object.entries(FILTRES).map(([k, [nom, f]]) => [k, nom, actifs.filter(f).length]).filter(([k, , n]) => n || filtre === k);
-  if (filtre && !puces.some(([k]) => k === filtre)) filtre = "";
+  const puces = donnees.statuts.map(s => [s, actifs.filter(e => aLeStatut(e, s.id)).length]).filter(([s, n]) => n || filtre === s.id);
+  if (filtre && !puces.some(([s]) => s.id === filtre)) filtre = "";
   $("filtres").hidden = !visible || !puces.length;
-  $("filtres").innerHTML = puces.map(([k, nom, n]) => `<button class="filtre p-${k}" data-filtre="${k}" aria-pressed="${filtre === k}">${nom} <b>${n}</b></button>`).join("");
+  $("filtres").innerHTML = puces.map(([s, n]) => `<button class="filtre" style="--c:${couleurHex(s.couleur)}" data-filtre="${s.id}" aria-pressed="${filtre === s.id}">${echapper(s.nom)} <b>${n}</b></button>`).join("");
 }
 
 let aSurligner = "";
@@ -977,7 +1025,7 @@ function afficherResultats(q, dans) {
   const zone = dans ? new Set(descendants(dans.id)) : null;
   const res = [...elements.values()].filter(e => {
     if (e.archive || (zone && !zone.has(e.id))) return false;
-    if (filtre && !FILTRES[filtre][1](e)) return false;
+    if (filtre && !aLeStatut(e, filtre)) return false;
     if (!q) return true;
     if (tag) return e.tags.some(t => simplifier(t) === tag);
     const texte = texteCherche(e);
@@ -992,49 +1040,80 @@ function afficherResultats(q, dans) {
 // « Plus de détails » (comme Foodix) : texte gris posé sur un trait ; ouvre le bloc .f-plus qui suit
 const plusDetailsHTML = ouvert => `<button type="button" class="plus-details" data-action="plus-details" aria-expanded="${ouvert}"><span><span>${ouvert ? "Moins de détails" : "Plus de détails"}</span>${icone("chevron-down")}</span></button>`;
 let sensQte = "";   // le chiffre de la quantité « roule » vers le haut ou le bas
+// Fiche (v0.10) : pop-up au centre. Haut teinté de la couleur de l'élément (kraft sinon), grande vignette,
+// chemin | catégorie sur une ligne, statuts, encadré « sert à » + note, #tags, contenu (rangements en tuiles, objets en 2 colonnes).
+const vignetteGrande = e => e.photo
+  ? `<button class="fx-vign" data-action="voir-photo" aria-label="Voir la photo"><img src="${e.photo}" alt=""></button>`
+  : `<span class="fx-vign vign t-${e.type}${e.couleur ? " coul-" + e.couleur : ""}">${icone(icDe(e))}</span>`;
+// Chemin sur une seule ligne : les 2 contenants les plus proches (« … » avant), chaque nom coupé si trop long ;
+// le lieu principal = une maison. Toujours suivi de la catégorie.
+function bouts(liste, cliquable) {
+  const plus = liste.length > 2 && !(liste.length === 3 && liste[0].principal && !liste[0].parent);
+  const vus = plus ? liste.slice(-2) : liste;
+  return (plus ? `<span class="fx-plus">…</span><span class="sep">›</span>` : "") + vus.map(a => {
+    const maison = a.principal && !a.parent, txt = maison ? icone("home") : echapper(a.nom);
+    return cliquable ? `<button data-vers="${maison ? "" : a.id}"${maison ? ` class="maison" aria-label="${echapper(a.nom)}"` : ""}>${txt}</button>` : `<span${maison ? ` class="maison"` : ""}>${txt}</span>`;
+  }).join(`<span class="sep">›</span>`);
+}
+function cheminLigneHTML(e, cliquable) {
+  const anc = ancetres(e);
+  const ch = anc.length ? bouts(anc, cliquable) : e.mobile && e.type === "objet" ? "" : `<span>Tout en haut</span>`;
+  return `<div class="fx-ligne">${ch ? `<span class="fx-ch">${ch}</span><span class="fx-barre"></span>` : ""}
+    <span class="fx-cat">${icone(icDe(e))}${TYPES[e.type].nom}</span></div>`;
+}
+const tagsHTML = (tags, cliquable) => tags.map(t => cliquable
+  ? `<button class="fx-tag" data-tag="${echapper(t)}"><b style="color:${couleurTag(t)}">#</b>${echapper(t)}</button>`
+  : `<span class="fx-tag"><b style="color:${couleurTag(t)}">#</b>${echapper(t)}</span>`).join("");
+const garantieOk = a => a?.garantie && new Date(a.garantie + "T23:59") >= new Date();
 function ouvrirFiche(id) {
   const e = elements.get(id);
   if (!e) { fermerVoile(); return; }
   const kids = enfants(id), anc = ancetres(e), cont = estContenant(e);
+  const rangements = kids.filter(estContenant), objets = kids.filter(k => !estContenant(k));
+  const R = 6, O = 8, reste = Math.max(0, rangements.length - R) + Math.max(0, objets.length - O);
   // Visuels en option (menu ⋯) : rien ne pousse à les créer, on les retire en un geste
   const lieuTop = e.type === "lieu" && !e.parent;
   const vueOk = e.type === "meuble" || !!e.vue;
+  const st = [statutDe(e.etat), e.mobile ? statutDe("mobile") : null].filter(Boolean);
+  const a = e.achat;
   ouvrirVoile(`
-    ${e.photo ? `<img class="f-photo" src="${e.photo}" alt="">` : ""}
-    <div class="f-tete">${e.photo ? "" : vignette(e)}
-      <div class="f-titre"><h2>${echapper(e.nom)}</h2><span class="f-type">${TYPES[e.type].nom}</span>${pastillesHTML(e)}</div>
-      <button class="btn-icone" data-action="modifier" aria-label="Modifier">${icone("pencil")}</button>
-      <div class="menu-wrap"><button class="btn-icone" data-action="menu" aria-label="Plus">${icone("dots")}</button>
-        <div class="menu" hidden>
-          ${cont ? `<button data-action="ajouter-ici">${icone("plus")}Ajouter ici</button>` : ""}
-          ${kids.length ? `<button data-action="verifier">${icone("check")}Vérifier le contenu</button>` : ""}
-          ${lieuTop ? `<button data-action="plan-dessiner">${icone("polygon")}${planVide(e.plan) ? "Dessiner le plan" : "Modifier le plan"}</button>` : ""}
-          ${vueOk ? `<button data-action="vue-modifier">${icone("case")}${e.vue ? "Modifier la vue de face" : "Vue de face"}</button>` : ""}
-          ${e.vue ? `<button data-action="vue-retirer">${icone("x")}Retirer la vue de face</button>` : ""}
-          <button data-action="sortir" class="danger">${icone("archive")}Sortir de l'inventaire</button>
-        </div></div>
-      <button class="btn-icone" data-action="fermer" aria-label="Fermer">${icone("x")}</button>
+    <div class="fx-tete${e.couleur ? " coul-" + e.couleur : ""}">
+      ${vignetteGrande(e)}
+      <div class="fx-titre">
+        <div class="fx-nom-l"><h2>${echapper(e.nom)}</h2>
+          <button class="btn-icone" data-action="modifier" aria-label="Modifier">${icone("pencil")}</button>
+          <div class="menu-wrap"><button class="btn-icone" data-action="menu" aria-label="Plus">${icone("dots")}</button>
+            <div class="menu" hidden>
+              ${cont ? `<button data-action="ajouter-ici">${icone("plus")}Ajouter ici</button>` : ""}
+              ${kids.length ? `<button data-action="verifier">${icone("check")}Vérifier le contenu</button>` : ""}
+              ${lieuTop ? `<button data-action="plan-dessiner">${icone("polygon")}${planVide(e.plan) ? "Dessiner le plan" : "Modifier le plan"}</button>` : ""}
+              ${vueOk ? `<button data-action="vue-modifier">${icone("case")}${e.vue ? "Modifier la vue de face" : "Vue de face"}</button>` : ""}
+              ${e.vue ? `<button data-action="vue-retirer">${icone("x")}Retirer la vue de face</button>` : ""}
+              <button data-action="sortir" class="danger">${icone("archive")}Sortir de l'inventaire</button>
+            </div></div></div>
+        ${cheminLigneHTML(e, true)}
+        ${st.length || a?.garantie || e.quantite != null ? `<div class="fx-etats">${st.map(pastilleHTML).join("")}
+          ${a?.garantie ? `<button class="fx-garantie${garantieOk(a) ? "" : " fini"}" data-action="achat-voir">${icone("shield")}${garantieOk(a) ? "Garantie" : "Garantie finie"}</button>` : ""}
+          ${e.quantite != null ? `<span class="fx-qte${e.quantite === 0 ? " epuise" : ""}"><button data-action="qte-moins" aria-label="Moins">${icone("minus")}</button><b class="${sensQte ? "roule-" + sensQte : ""}">×${e.quantite}</b><button data-action="qte-plus" aria-label="Plus">${icone("plus")}</button></span>` : ""}
+        </div>` : ""}
+      </div>
     </div>
-    ${anc.length || !e.mobile ? `<div class="f-chemin">${icone("map-pin")}${anc.length
-      ? anc.map(a => `<button data-vers="${a.id}">${echapper(a.nom)}</button>`).join(`<span class="sep">›</span>`)
-      : `<span>Tout en haut</span>`}</div>` : ""}
-    ${e.quantite != null ? `<div class="f-qte${e.quantite === 0 ? " epuise" : ""}"><span class="h4">Quantité</span>
-      <button class="btn-icone petit" data-action="qte-moins" aria-label="Moins">${icone("minus")}</button><b class="${sensQte ? "roule-" + sensQte : ""}">${e.quantite}</b>
-      <button class="btn-icone petit" data-action="qte-plus" aria-label="Plus">${icone("plus")}</button>${e.quantite === 0 ? `<span class="f-type">épuisé</span>` : ""}</div>` : ""}
-    ${e.sertA ? `<p class="f-sert">${echapper(e.sertA)}</p>` : ""}
-    ${e.note ? `<p class="f-note">${echapper(e.note)}</p>` : ""}
-    ${e.tags.length ? `<div class="f-tags">${e.tags.map(t => `<button class="puce" data-tag="${echapper(t)}">${echapper(t)}</button>`).join("")}</div>` : ""}
-    ${kids.length ? `<div class="f-contenu"><span class="h4">Contient</span><div class="f-kids">${kids.slice(0, 30).map(k => `<button class="puce-k" data-ouvrir-k="${k.id}">${icone(icDe(k))}${echapper(k.nom)}</button>`).join("")}${kids.length > 30 ? `<span class="f-type">+${kids.length - 30}</span>` : ""}</div></div>` : ""}
+    ${e.sertA || e.note ? `<div class="fx-sert">${e.sertA ? `<span class="fx-lb">Sert à</span><span class="fx-sert-t">${echapper(e.sertA)}</span>` : ""}
+      ${e.note ? `<span class="fx-note">${echapper(e.note)}</span>` : ""}</div>` : ""}
+    ${e.tags.length ? `<div class="fx-tags">${tagsHTML(e.tags, true)}</div>` : ""}
+    ${rangements.length ? `<div class="fx-tuiles">${rangements.slice(0, R).map(k => `<button class="fx-tuile${k.couleur ? " coul-" + k.couleur : ""}" data-ouvrir-k="${k.id}">${icone(icDe(k))}<span>${echapper(k.nom)}</span></button>`).join("")}</div>` : ""}
+    ${objets.length ? `<div class="fx-objets">${objets.slice(0, O).map(k => `<button class="fx-obj" data-ouvrir-k="${k.id}">${icone(icDe(k))}<span>${echapper(k.nom)}</span>${k.quantite != null ? `<i>×${k.quantite}</i>` : ""}</button>`).join("")}</div>` : ""}
+    ${reste ? `<button class="fx-reste" data-action="ouvrir">+ ${reste} autre${reste > 1 ? "s" : ""}</button>` : ""}
     <div class="f-actions">
       ${e.etat === "introuvable" ? `<button class="btn plein" data-action="retrouve">${icone("check")}Retrouvé</button>` : ""}
       <button class="btn${e.etat === "introuvable" ? "" : " plein"}" data-action="deplacer">${icone("transfer")}${e.etat === "aranger" || (!e.parent && e.type === "objet") ? "Ranger" : "Déplacer"}</button>
       ${cont || anc.length ? `<button class="btn" data-action="${cont ? "ouvrir" : "endroit"}">${icone(cont ? "chevron-right" : "map-pin")}${cont ? "Ouvrir" : "Voir l'endroit"}</button>` : ""}
     </div>
-    ${e.achat || e.historique.length ? `${plusDetailsHTML(false)}<div class="f-plus" hidden>
-      ${achatHTML(e.achat)}
+    ${a || e.historique.length ? `${plusDetailsHTML(false)}<div class="f-plus" hidden>
+      ${achatHTML(a)}
       ${e.historique.length ? `<div class="f-histo"><span class="h4">${icone("history")}Anciens endroits</span>
         ${[...e.historique].reverse().map(h => `<div class="h-ligne"><span>${echapper(h.de || "Tout en haut")}</span><span class="date">${dateCourte(h.le)}</span></div>`).join("")}
-      </div>` : ""}</div>` : ""}`, "fiche", id);
+      </div>` : ""}</div>` : ""}`, "fiche", id, e.couleur ? "coul-" + e.couleur : "");
   sensQte = "";
 }
 
@@ -1061,57 +1140,69 @@ function voirImage(src) {
 
 // --- Formulaire (ajouter / modifier) ---
 let form = null;   // { id?, parent, type, photo }
+// Tags : ceux des éléments + ceux créés dans Réglages (couleur choisie, encore sur aucun élément). Les plus utilisés d'abord.
+function compteTags() {
+  const n = new Map(Object.keys(donnees.tagsCouleurs).map(t => [t, 0]));
+  for (const e of elements.values()) if (!e.archive) for (const t of e.tags) n.set(t, (n.get(t) || 0) + 1);
+  return n;
+}
 function tousLesTags() {
-  const n = new Map();
-  for (const e of elements.values()) for (const t of e.tags) n.set(t, (n.get(t) || 0) + 1);
-  return [...n.keys()].sort((a, b) => n.get(b) - n.get(a));
+  const n = compteTags();
+  return [...n.keys()].sort((a, b) => n.get(b) - n.get(a) || a.localeCompare(b, "fr"));
 }
 // Depuis l'accueil : un lieu va tout en haut, un objet aussi (il tombe dans « À ranger ») ;
 // une pièce, un meuble, une boîte… vont dans le lieu principal.
 const parentAccueil = type => type === "lieu" || type === "objet" ? "" : lieuPrincipal()?.id || "";
-const ouTexte = () => { const p = elements.get(form.parent); return p ? echapper(cheminComplet(p)) : form.type === "objet" ? "À ranger" : "Tout en haut"; };
+const ouTexte = () => {
+  const p = elements.get(form.parent);
+  if (!p) return `<span>${form.type === "objet" ? "À ranger" : "Tout en haut"}</span>`;
+  return bouts([...ancetres(p), p], false);
+};
 // « Sert à » : pour les contenants (un objet seul n'en a pas besoin)
 const sertVisible = (type, e) => type !== "objet" || !!(e && enfants(e.id).length);
 let typeAjout = "";   // type imposé au prochain « ajouter= » (bouton « Ajouter un lieu »)
+// Modifier / Ajouter (v0.10) : même allure que la fiche. Enregistrer (disquette) en haut, croix rouge.
+// Statut et tags côte à côte : chacun déplie sa liste dans le pop-up (un seul panneau ouvert à la fois).
 function ouvrirFormulaire(e, parent, typeImpose) {
   if (e === undefined) { fermerVoile(); return; }   // #modifier= d'un élément disparu
   const neuf = !e;
   const parentEl = elements.get(neuf ? parent : e.parent);
   form = { id: e?.id, parent: neuf ? (parentEl ? parentEl.id : "") : e.parent,
     type: neuf ? (typeImpose || TYPE_PROPOSE[parentEl ? parentEl.type : ""]) : e.type, photo: e?.photo || "",
-    etat: e?.etat || "", mobile: !!e?.mobile, facture: e?.achat?.facture || "", couleur: e?.couleur || "", ic: e?.ic || "" };
+    etat: e?.etat || "", mobile: !!e?.mobile, facture: e?.achat?.facture || "", couleur: e?.couleur || "", ic: e?.ic || "",
+    tags: [...(e?.tags || [])], panneau: "", cherche: "" };
   const a = e?.achat || {};
-  // Détails (type, note, tags, couleur, pastilles, quantité, achat) repliés, sauf s'il y a déjà quelque chose dedans
-  const ouvert = !!e && !!(e.note || e.tags.length || e.couleur || e.ic || e.etat || e.mobile || e.quantite != null || e.achat);
   // Ajout depuis l'accueil : le type se choisit d'abord, et l'endroit en dépend (voir parentAccueil)
   form.accueil = neuf && !parentEl;
   if (form.accueil) form.parent = parentAccueil(form.type);
-  const types = `<div class="types">${ORDRE_TYPES.map(t => `<button type="button" data-type="${t}" aria-pressed="${t === form.type}">${icone(TYPES[t].ic)}${TYPES[t].nom}</button>`).join("")}</div>`;
-  ouvrirVoile(`<form id="form" autocomplete="off">
-    <div class="f-tete"><h2>${neuf ? "Ajouter" : "Modifier"}</h2>
-      <button type="button" class="btn-icone" data-action="fermer" aria-label="Fermer">${icone("x")}</button></div>
-    ${form.accueil ? types : ""}
-    <div class="f-ou">${icone("map-pin")}<span>${ouTexte()}</span></div>
-    <input id="f-nom" class="champ" placeholder="Nom" maxlength="80" value="${echapper(e?.nom || "")}" enterkeyhint="done">
-    <input id="f-sert" class="champ" placeholder="Sert à…" maxlength="120" value="${echapper(e?.sertA || "")}"${sertVisible(form.type, e) ? "" : " hidden"}>
-    <div class="photo-zone" id="f-photo"></div>
-    ${plusDetailsHTML(ouvert)}
-    <div class="f-plus"${ouvert ? "" : " hidden"}>
-    ${form.accueil ? "" : types}
-    <textarea id="f-note" class="champ" rows="2" placeholder="Note">${echapper(e?.note || "")}</textarea>
-    <input id="f-tags" class="champ" placeholder="Tags, séparés par des virgules" value="${echapper((e?.tags || []).join(", "))}">
-    <div class="suggestions" id="f-sugg"></div>
-    <div class="f-couleurs">${["", ...COULEURS].map(c => `<button type="button" class="pastel${c ? " coul-" + c : " aucune"}" data-couleur="${c}" aria-pressed="${c === form.couleur}" aria-label="${c || "Sans couleur"}"></button>`).join("")}</div>
-    <details class="f-icones"><summary><span class="f-ic-actuelle">${icone(form.ic ? "i-" + form.ic : TYPES[form.type].ic)}</span>Icône</summary>
-      ${(form.type === "objet" ? [...ICONES_GROUPES.slice(1), ICONES_GROUPES[0]] : ICONES_GROUPES).map(([g, l], i) => `<div class="h4 f-ic-titre">${g}</div><div class="f-ic-grille">${i === 0 ? `<button type="button" data-ic="" aria-pressed="${!form.ic}" aria-label="Celle du type">${icone(TYPES[form.type].ic)}</button>` : ""}${Object.entries(l).map(([k, n]) => `<button type="button" data-ic="${k}" aria-pressed="${k === form.ic}" aria-label="${n}" title="${n}">${icone("i-" + k)}</button>`).join("")}</div>`).join("")}
-    </details>
-    <div class="f-etats">
-      <button type="button" class="filtre p-aranger" data-etat="aranger" aria-pressed="${form.etat === "aranger"}">À ranger</button>
-      <button type="button" class="filtre p-mobile" data-etat="mobile" aria-pressed="${form.mobile}">Mobile</button>
-      <button type="button" class="filtre p-introuvable" data-etat="introuvable" aria-pressed="${form.etat === "introuvable"}">Introuvable</button>
-      <label class="f-qte-champ">Quantité <input id="f-qte" type="number" inputmode="numeric" min="0" value="${e?.quantite ?? ""}"></label>
+  ouvrirVoile(`<form id="form" class="fm" autocomplete="off">
+    <div class="fx-tete fm-tete">
+      <div class="fm-vign"><button type="button" id="fm-vign" data-panneau="icone" aria-label="Icône et couleur"></button>
+        <button type="button" class="fm-coin g" data-action="photo-menu" aria-label="Photo">${icone("camera")}</button>
+        <button type="button" class="fm-coin d" data-panneau="icone" aria-label="Icône et couleur">${icone("pencil")}</button></div>
+      <div class="fx-titre">
+        <div class="fm-nom-l"><input id="f-nom" class="fm-nom" placeholder="Nom" maxlength="80" value="${echapper(e?.nom || "")}" enterkeyhint="done" aria-label="Nom">
+          <button type="submit" class="fm-sauver" aria-label="Enregistrer">${icone("disquette")}</button>
+          <button type="button" class="btn-icone fm-fermer" data-action="fermer" aria-label="Fermer sans enregistrer">${icone("x")}</button></div>
+        <div class="fx-ligne"><span class="fx-ch" id="fm-ou"></span><span class="fx-barre"></span>
+          <button type="button" class="fm-type" data-panneau="type"></button></div>
+      </div>
     </div>
-    <details class="f-achat-form"${e?.achat ? " open" : ""}><summary>${icone("tag")}Achat et garantie</summary>
+    <div id="fm-p1"></div>
+    <div class="fm-pils"><button type="button" class="fm-pil" id="fm-pil-statut" data-panneau="statut"></button>
+      <button type="button" class="fm-pil" id="fm-pil-tags" data-panneau="tags"></button></div>
+    <div id="fm-p2"></div>
+    <div class="fx-sert fm-sert">
+      <div id="fm-sert-bloc"><label class="fx-lb" for="f-sert">Sert à</label>
+        <textarea id="f-sert" class="fm-sert-in" rows="1" maxlength="120" placeholder="À quoi il sert…" enterkeyhint="done">${echapper(e?.sertA || "")}</textarea></div>
+      <textarea id="f-note" class="fm-note" rows="1" placeholder="Note"${e?.note ? "" : " hidden"}>${echapper(e?.note || "")}</textarea>
+      <button type="button" class="fm-ajout-note" data-action="note-ajout"${e?.note ? " hidden" : ""}>${icone("plus")}Ajouter une note</button>
+    </div>
+    <div class="fm-bas">
+      <span class="fm-qte-l">Qté<span class="fx-qte"><button type="button" data-action="fqte-moins" aria-label="Moins">${icone("minus")}</button><input id="f-qte" inputmode="numeric" placeholder="–" value="${e?.quantite ?? ""}" aria-label="Quantité"><button type="button" data-action="fqte-plus" aria-label="Plus">${icone("plus")}</button></span></span>
+      <button type="button" class="fm-achat-b" data-action="achat-form">${icone("shield")}<span id="fm-achat-resume"></span></button>
+    </div>
+    <div id="fm-achat" class="fm-achat"${e?.achat ? "" : " hidden"}>
       <div class="f-grille">
         <label>Acheté le<input id="f-date" type="date" class="champ" value="${a.date || ""}"></label>
         <label>Prix (€)<input id="f-prix" type="text" inputmode="decimal" class="champ" value="${a.prix != null ? String(a.prix).replace(".", ",") : ""}"></label>
@@ -1119,37 +1210,94 @@ function ouvrirFormulaire(e, parent, typeImpose) {
         <div class="f-ans"><button type="button" class="puce" data-ans="1">+1 an</button><button type="button" class="puce" data-ans="2">+2 ans</button></div>
       </div>
       <div class="photo-zone" id="f-facture"></div>
-    </details>
     </div>
-    <div class="f-actions">
-      ${neuf ? `<button type="button" class="btn" data-action="enreg-autre">${icone("plus")}Autre</button>` : ""}
-      <button type="submit" class="btn plein">${icone("check")}Enregistrer</button>
-    </div>
+    ${neuf ? `<button type="button" class="fm-autre" data-action="enreg-autre">${icone("plus")}Enregistrer et en ajouter un autre</button>` : ""}
     <input type="file" id="f-fichier" accept="image/*" hidden>
     <input type="file" id="f-fichier-facture" accept="image/*" hidden>
-  </form>`, "form");
-  majPhotoForm(); majSuggestions(); majFactureForm();
+  </form>`, "form", form.id || "", form.couleur ? "coul-" + form.couleur : "");
+  majForm(); majFactureForm(); majAchatResume(); ajusterNote();
   if (neuf) $("f-nom").focus();
 }
-function majPhotoForm() {
-  $("f-photo").innerHTML = form.photo
-    ? `<img src="${form.photo}" alt=""><button type="button" class="btn" data-action="photo">${icone("camera")}Changer</button><button type="button" class="btn danger" data-action="retirer-photo">${icone("trash")}</button>`
-    : `<button type="button" class="btn" data-action="photo">${icone("camera")}Photo</button>`;
+// Redessine ce qui dépend des choix (vignette, type, statut, tags, panneaux) sans toucher aux cases déjà tapées
+function majForm() {
+  const f = $("voile").querySelector(".feuille");
+  f.className = f.className.replace(/\s*coul-\S+/g, "") + (form.couleur ? " coul-" + form.couleur : "");
+  const ic = form.ic ? "i-" + form.ic : TYPES[form.type].ic;
+  $("fm-vign").className = "fx-vign" + (form.photo ? "" : ` vign t-${form.type}${form.couleur ? " coul-" + form.couleur : ""}`);
+  $("fm-vign").innerHTML = form.photo ? `<img src="${form.photo}" alt="">` : icone(ic);
+  $("fm-ou").innerHTML = ouTexte();
+  $("voile").querySelector(".fm-type").innerHTML = `${icone(ic)}${TYPES[form.type].nom}${icone("chevron-down")}`;
+  majPils();
+  $("voile").querySelectorAll("[data-panneau]").forEach(b => b.setAttribute("aria-expanded", b.dataset.panneau === form.panneau));
+  $("fm-sert-bloc").hidden = !sertVisible(form.type, elements.get(form.id));
+  ajusterNote();
+  majPanneaux();
 }
+function majPils() {
+  const s = statutDe(form.etat), m = form.mobile ? statutDe("mobile") : null;
+  $("fm-pil-statut").innerHTML = `<span class="fm-pil-t">${s || m ? [s, m].filter(Boolean).map(x => `<i style="background:${couleurHex(x.couleur)}"></i>${echapper(x.nom)}`).join(" ") : `<span class="vide-p">Statut</span>`}</span>` + icone("chevron-down");
+  $("fm-pil-tags").innerHTML = `<span class="fm-pil-t">${form.tags.length ? tagsHTML(form.tags, false) : `<span class="vide-p">Tags</span>`}</span>` + icone("chevron-down");
+}
+function majPanneaux() {
+  const p = form.panneau, haut = ["icone", "type", "photo"].includes(p);
+  $("fm-p1").innerHTML = haut ? `<div class="fm-panneau">${panneauHTML(p)}</div>` : "";
+  $("fm-p2").innerHTML = !haut && p ? `<div class="fm-panneau">${panneauHTML(p)}</div>` : "";
+  if (p === "tags") majGrilleTags();
+}
+function panneauHTML(p) {
+  const coche = on => on ? icone("check") : "";
+  if (p === "type") return `<div class="fm-liste">${ORDRE_TYPES.map(t => `<button type="button" data-type="${t}" aria-pressed="${t === form.type}">${icone(TYPES[t].ic)}<span>${TYPES[t].nom}</span>${coche(t === form.type)}</button>`).join("")}</div>`;
+  if (p === "photo") return `<div class="fm-deux"><button type="button" class="btn" data-action="photo">${icone("camera")}Changer la photo</button><button type="button" class="btn danger" data-action="retirer-photo">${icone("trash")}Retirer</button></div>`;
+  if (p === "icone") return `<div class="f-couleurs">${["", ...COULEURS].map(c => `<button type="button" class="pastel${c ? " coul-" + c : " aucune"}" data-couleur="${c}" aria-pressed="${c === form.couleur}" aria-label="${c || "Sans couleur"}"></button>`).join("")}</div>
+    ${(form.type === "objet" ? [...ICONES_GROUPES.slice(1), ICONES_GROUPES[0]] : ICONES_GROUPES).map(([g, l], i) => `<div class="h4 f-ic-titre">${g}</div><div class="f-ic-grille">${i === 0 ? `<button type="button" data-ic="" aria-pressed="${!form.ic}" aria-label="Celle du type">${icone(TYPES[form.type].ic)}</button>` : ""}${Object.entries(l).map(([k, n]) => `<button type="button" data-ic="${k}" aria-pressed="${k === form.ic}" aria-label="${n}" title="${n}">${icone("i-" + k)}</button>`).join("")}</div>`).join("")}`;
+  if (p === "statut") return `<div class="fm-liste">
+      ${[{ id: "", nom: "Rangé", couleur: "" }, ...statutsExclusifs()].map(s => `<button type="button" data-fstatut="${s.id}" aria-pressed="${form.etat === s.id}"><i style="background:${s.couleur ? couleurHex(s.couleur) : "var(--trait)"}"></i><span>${echapper(s.nom)}</span>${coche(form.etat === s.id)}</button>`).join("")}
+      <div class="fm-sep"></div>
+      <button type="button" data-fmobile aria-pressed="${form.mobile}"><i style="background:${couleurHex(statutDe("mobile").couleur)}"></i><span>${echapper(statutDe("mobile").nom)} <small>en plus</small></span><span class="inter"></span></button></div>`;
+  if (p === "tags") return `<div class="fm-tags"><div class="fm-cherche">${icone("search")}<input id="f-tag-cherche" placeholder="Chercher ou créer un tag…" maxlength="40" value="${echapper(form.cherche)}" enterkeyhint="done" aria-label="Tag"></div>
+      <div id="fm-tags-grille" class="fm-grille-tags"></div></div>`;
+  return "";
+}
+function majGrilleTags() {
+  const q = form.cherche.trim().replace(/^#/, ""), sq = simplifier(q);
+  const tous = [...new Set([...form.tags, ...tousLesTags()])];
+  const liste = tous.filter(t => !sq || simplifier(t).includes(sq));
+  const nouveau = q && !tous.some(t => simplifier(t) === sq);
+  $("fm-tags-grille").innerHTML = (nouveau ? `<button type="button" class="fm-tag-creer" data-ftag-creer="${echapper(q)}">${icone("plus")}Créer <b>#${echapper(q)}</b></button>` : "")
+    + liste.map(t => `<button type="button" class="fm-tag" data-ftag="${echapper(t)}" aria-pressed="${form.tags.includes(t)}"><b style="color:${couleurTag(t)}">#</b>${echapper(t)}</button>`).join("")
+    + (!liste.length && !nouveau ? `<span class="fm-vide">Aucun tag pour l'instant : écris-en un au-dessus.</span>` : "");
+}
+function basculerTag(t) {
+  t = t.trim().replace(/^#/, "").slice(0, 40);
+  if (!t) return;
+  const deja = form.tags.find(x => simplifier(x) === simplifier(t));
+  form.tags = deja ? form.tags.filter(x => x !== deja) : [...form.tags, tousLesTags().find(x => simplifier(x) === simplifier(t)) || t];
+  vibrer("tic");
+  majPils(); majGrilleTags();
+}
+function majAchatResume() {
+  const d = $("f-date").value, p = $("f-prix").value.trim(), g = $("f-garantie").value;
+  const bouts = [d ? dateIso(d) : "", p ? p.replace(".", ",") + " €" : "", g ? "garantie → " + dateIso(g) : ""].filter(Boolean);
+  $("fm-achat-resume").textContent = bouts.length ? "Achat · " + bouts.join(" · ") : "+ achat / garantie";
+}
+// La note grandit avec son texte (jusqu'à ~8 lignes, puis elle défile)
+function ajusterNote() {
+  [["f-note", 170], ["f-sert", 90]].forEach(([id, max]) => {
+    const n = $(id);
+    if (!n || n.hidden || n.closest("[hidden]")) return;
+    n.style.height = "auto";
+    n.style.height = Math.min(n.scrollHeight + 2, max) + "px";
+  });
+}
+function majPhotoForm() { if (form.panneau === "photo") form.panneau = ""; majForm(); }
 function majFactureForm() {
   $("f-facture").innerHTML = form.facture
     ? `<img src="${form.facture}" alt=""><button type="button" class="btn" data-action="facture-photo">${icone("camera")}Changer</button><button type="button" class="btn danger" data-action="retirer-facture">${icone("trash")}</button>`
     : `<button type="button" class="btn" data-action="facture-photo">${icone("camera")}Photo de la facture</button>`;
 }
-function majSuggestions() {
-  const deja = new Set($("f-tags").value.split(",").map(t => simplifier(t)).filter(Boolean));
-  $("f-sugg").innerHTML = tousLesTags().filter(t => !deja.has(simplifier(t))).slice(0, 12)
-    .map(t => `<button type="button" class="puce" data-sugg="${echapper(t)}">${echapper(t)}</button>`).join("");
-}
 function enregistrerFormulaire(autre) {
   const nom = $("f-nom").value.trim();
-  if (!nom) { $("f-nom").focus(); return; }
-  const tags = [...new Set($("f-tags").value.split(",").map(t => t.trim()).filter(Boolean))];
+  if (!nom) { $("f-nom").focus(); $("f-nom").classList.add("manque"); return; }
   const base = form.id ? elements.get(form.id) : { id: nouvelId(), parent: form.parent, historique: [], cree: Date.now() };
   if (!base) { retour(); return; }
   // Objet tapé sans endroit (ni mobile) : il tombe tout seul dans « À ranger »
@@ -1157,7 +1305,7 @@ function enregistrerFormulaire(autre) {
   if (!form.id && !base.parent && form.type === "objet" && !form.mobile && !etat) etat = "aranger";
   const q = $("f-qte").value.trim();
   const achat = normaliserAchat({ date: $("f-date").value, garantie: $("f-garantie").value, prix: $("f-prix").value.replace(",", ".").trim() || null, facture: form.facture });
-  ecrire([normaliser(base.id, { ...base, nom, type: form.type, note: $("f-note").value.trim(), sertA: $("f-sert").hidden ? "" : $("f-sert").value, tags, photo: form.photo,
+  ecrire([normaliser(base.id, { ...base, nom, type: form.type, note: $("f-note").value.trim(), sertA: $("fm-sert-bloc").hidden ? "" : $("f-sert").value, tags: form.tags, photo: form.photo,
     etat, mobile: form.mobile, quantite: q === "" ? null : q, achat, couleur: form.couleur, ic: form.ic })]);
   vibrer("succes"); feterCoche();
   if (autre) {   // saisie à la chaîne : même endroit, même type
@@ -1249,6 +1397,140 @@ function afficherTheme() {
   document.querySelectorAll("[data-theme-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.themeChoix === reglages.theme));
 }
 
+// --- Réglages › Statuts et tags (v0.10) ---
+// Cases en 2 colonnes. Toucher une case = la déplier (nom + couleur). « ⋯ » = Voir / Ajouter à plusieurs / Supprimer.
+// « Ajouter à plusieurs » = liste à cocher dans le même écran. Clé d'une case : "s:<id statut>" ou "t:<tag>".
+const etiq = { ouvert: "", menu: "", multi: "", cherche: "", coches: new Set() };
+const cleEtiq = k => ({ sorte: k[0], val: k.slice(2) });
+const cleTri = t => simplifier(t).replace(/^[^a-z0-9]+/, "");   // trier sans tenir compte d'un emoji au début
+function compteStatuts() {
+  const n = new Map(donnees.statuts.map(s => [s.id, 0]));
+  for (const e of elements.values()) if (!e.archive) {
+    if (n.has(e.etat)) n.set(e.etat, n.get(e.etat) + 1);
+    if (e.mobile) n.set("mobile", n.get("mobile") + 1);
+  }
+  return n;
+}
+function afficherEtiquettes() {
+  const zone = $("etiq-corps");
+  if (etiq.multi) { zone.innerHTML = multiHTML(); majMulti(); return; }
+  const ns = compteStatuts(), nt = compteTags();
+  const cellule = (k, nom, coul, n) => {
+    const { sorte, val } = cleEtiq(k), fixe = sorte === "s" && STATUTS_FIXES.includes(val);
+    return `<div class="cel${etiq.ouvert === k ? " ouv" : ""}" data-etiq="${echapper(k)}">
+      <span class="nm">${sorte === "t" ? `<b style="color:${coul}">#</b>${echapper(nom)}` : `<span style="color:${coul}">${echapper(nom)}</span>`}</span>
+      <span class="nb">${n}</span>
+      <button class="pts" data-etiq-menu="${echapper(k)}" aria-label="Plus">${icone("dots")}</button>
+      ${etiq.menu === k ? `<div class="menu-p">
+        <button data-etiq-voir="${echapper(k)}"${n ? "" : " disabled"}>${icone("eye")}Voir ${n > 1 ? `les ${n}` : n ? "l'élément" : "(aucun)"}</button>
+        <button data-etiq-multi="${echapper(k)}">${icone("plus")}Ajouter à plusieurs…</button>
+        ${fixe ? "" : `<div class="sep-m"></div><button class="danger" data-etiq-suppr="${echapper(k)}">${icone("trash")}Supprimer</button>`}
+      </div>` : ""}
+    </div>${etiq.ouvert === k ? editeurEtiqHTML(k, nom, sorte === "t" ? donnees.tagsCouleurs[val] : statutDe(val).couleur) : ""}`;
+  };
+  zone.innerHTML = `<div class="sect">Statuts</div>
+    <div class="r2">${donnees.statuts.map(s => cellule("s:" + s.id, s.nom, couleurHex(s.couleur), ns.get(s.id) || 0)).join("")}
+      <button class="cel ajout" data-etiq-nouveau="s">${icone("plus")}Statut</button></div>
+    <div class="sect">Tags</div>
+    <div class="r2">${tousLesTags().sort((a, b) => cleTri(a).localeCompare(cleTri(b), "fr")).map(t => cellule("t:" + t, t, couleurTag(t), nt.get(t) || 0)).join("")}
+      <button class="cel ajout" data-etiq-nouveau="t">${icone("plus")}Tag</button></div>`;
+}
+function editeurEtiqHTML(k, nom, coul) {
+  return `<div class="deplie">
+    <input id="etiq-nom" class="champ" value="${echapper(nom)}" maxlength="${k[0] === "t" ? 40 : 30}" enterkeyhint="done" aria-label="Nom">
+    <div class="pal24">${Object.entries(PALETTE).map(([c, hex]) => `<button data-etiq-coul="${c}" style="background:${hex}" aria-pressed="${c === coul}" aria-label="${c}"></button>`).join("")}</div>
+  </div>`;
+}
+// Renommer : statut = son nom ; tag = remplacé sur tous les éléments (s'il existe déjà, les deux sont fusionnés)
+function renommerEtiq(k, nouveau) {
+  const { sorte, val } = cleEtiq(k);
+  nouveau = nouveau.trim().replace(sorte === "t" ? /^#+/ : /^$/, "").trim();
+  if (!nouveau || nouveau === (sorte === "t" ? val : statutDe(val)?.nom)) return;
+  if (sorte === "s") {
+    donnees.statuts = donnees.statuts.map(s => s.id === val ? { ...s, nom: nouveau.slice(0, 30) } : s);
+    sauverDonnees(); rafraichir(); afficherEtiquettes();
+    return;
+  }
+  const existant = tousLesTags().find(t => t !== val && simplifier(t) === simplifier(nouveau)) || nouveau.slice(0, 40);
+  const maj = [...elements.values()].filter(e => e.tags.includes(val)).map(e => ({ ...e, tags: [...new Set(e.tags.map(t => t === val ? existant : t))] }));
+  const coul = donnees.tagsCouleurs[val];
+  delete donnees.tagsCouleurs[val];
+  if (coul && !donnees.tagsCouleurs[existant]) donnees.tagsCouleurs[existant] = coul;
+  etiq.ouvert = "t:" + existant;
+  sauverDonnees();
+  if (maj.length) ecrire(maj); else rafraichir();
+  afficherEtiquettes();
+}
+function supprimerEtiq(k) {
+  const { sorte, val } = cleEtiq(k);
+  const avantDonnees = JSON.parse(JSON.stringify({ statuts: donnees.statuts, tagsCouleurs: donnees.tagsCouleurs }));
+  const touches = [...elements.values()].filter(e => sorte === "t" ? e.tags.includes(val) : e.etat === val);
+  const libelle = sorte === "t" ? "#" + val : "« " + (statutDe(val)?.nom || "") + " »";
+  if (sorte === "t") delete donnees.tagsCouleurs[val];
+  else donnees.statuts = donnees.statuts.filter(s => s.id !== val);
+  etiq.menu = etiq.ouvert = "";
+  sauverDonnees();
+  ecrire(touches.map(e => sorte === "t" ? { ...e, tags: e.tags.filter(t => t !== val) } : { ...e, etat: "" }));
+  afficherToast(`${libelle} supprimé`, () => {
+    Object.assign(donnees, avantDonnees); sauverDonnees(); ecrire(touches);
+  });
+}
+function nouvelleEtiq(sorte) {
+  const libres = Object.keys(PALETTE);
+  const coul = libres[(sorte === "t" ? Object.keys(donnees.tagsCouleurs).length : donnees.statuts.length) * 7 % libres.length];
+  if (sorte === "s") {
+    const id = nouvelId();
+    donnees.statuts = [...donnees.statuts.filter(s => s.id !== "mobile"), { id, nom: "Nouveau statut", couleur: coul }, ...donnees.statuts.filter(s => s.id === "mobile")];
+    etiq.ouvert = "s:" + id;
+  } else {
+    let n = 1;
+    while (tousLesTags().some(t => simplifier(t) === "nouveau tag" + (n > 1 ? " " + n : ""))) n++;
+    const t = "nouveau tag" + (n > 1 ? " " + n : "");
+    donnees.tagsCouleurs[t] = coul;
+    etiq.ouvert = "t:" + t;
+  }
+  etiq.menu = "";
+  sauverDonnees();
+  afficherEtiquettes();
+  const champ = $("etiq-nom");
+  champ?.focus(); champ?.select();
+}
+// « Ajouter à plusieurs » : liste à cocher (ceux qui l'ont déjà sont cochés et grisés)
+function multiHTML() {
+  const { sorte, val } = cleEtiq(etiq.multi);
+  const nom = sorte === "t" ? `<b style="color:${couleurTag(val)}">#</b>${echapper(val)}` : echapper(statutDe(val)?.nom || "");
+  return `<p class="multi-titre">Ajouter ${nom} à…</p>
+    <div class="recherche"><svg class="ic"><use href="${PLANCHE}search"></use></svg><input id="multi-cherche" type="search" placeholder="Chercher un objet, une pièce…" value="${echapper(etiq.cherche)}" aria-label="Chercher"></div>
+    <div id="multi-liste" class="multi-liste"></div>
+    <button class="btn plein multi-ok" data-multi-ok disabled></button>`;
+}
+const aDeja = (e, k) => { const { sorte, val } = cleEtiq(k); return sorte === "t" ? e.tags.includes(val) : aLeStatut(e, val); };
+function majMulti() {
+  const mots = simplifier(etiq.cherche).split(/\s+/).filter(Boolean);
+  const res = [...elements.values()].filter(e => !e.archive && mots.every(m => simplifier(e.nom + " " + cheminTexte(e)).includes(m)))
+    .sort((a, b) => (aDeja(a, etiq.multi) - aDeja(b, etiq.multi)) || triNom(a, b));
+  $("multi-liste").innerHTML = res.slice(0, 200).map(e => {
+    const deja = aDeja(e, etiq.multi), on = deja || etiq.coches.has(e.id);
+    return `<button class="multi-l${deja ? " deja" : ""}" data-multi-coche="${e.id}"${deja ? " disabled" : ""}>
+      <span class="case${on ? " on" : ""}">${on ? icone("check") : ""}</span>${icone(icDe(e))}
+      <span class="tx"><span>${echapper(e.nom)}</span><small>${deja ? "l'a déjà" : echapper(cheminTexte(e) || "Tout en haut")}</small></span></button>`;
+  }).join("") || `<p class="vide">Rien trouvé</p>`;
+  const n = etiq.coches.size;
+  $("etiq-corps").querySelector(".multi-ok").disabled = !n;
+  $("etiq-corps").querySelector(".multi-ok").textContent = n ? `Ajouter à ${n} élément${n > 1 ? "s" : ""}` : "Coche des éléments";
+}
+function finirMulti() {
+  const { sorte, val } = cleEtiq(etiq.multi);
+  const avant = [...etiq.coches].map(id => elements.get(id)).filter(Boolean);
+  ecrire(avant.map(e => sorte === "t" ? { ...e, tags: [...e.tags, val] }
+    : val === "mobile" ? { ...e, mobile: true, etat: e.etat === "aranger" ? "" : e.etat }
+    : { ...e, etat: val, mobile: val === "aranger" ? false : e.mobile }));
+  vibrer("succes");
+  afficherToast(`Ajouté à ${avant.length} élément${avant.length > 1 ? "s" : ""}`, () => ecrire(avant));
+  etiq.multi = ""; etiq.coches.clear(); etiq.cherche = "";
+  afficherEtiquettes();
+}
+
 // ---------- 6. Actions ----------
 
 // Vibrations (réglage par appareil) : petites, différentes selon le moment
@@ -1293,7 +1575,7 @@ function deplacer(id, versId) {
   const avant = { parent: e.parent, historique: e.historique, etat: e.etat, ordre: e.ordre };
   const dest = elements.get(versId);
   // Rangé quelque part = plus « à ranger » ni « introuvable »
-  ecrire([{ ...e, parent: versId, ordre: null, etat: versId ? "" : e.etat, historique: [...e.historique, { de: cheminTexte(e), le: Date.now() }].slice(-MAX_HISTO) }]);
+  ecrire([{ ...e, parent: versId, ordre: null, etat: versId && STATUTS_FIXES.includes(e.etat) ? "" : e.etat, historique: [...e.historique, { de: cheminTexte(e), le: Date.now() }].slice(-MAX_HISTO) }]);
   if (versId) noterRecent(versId);
   afficherToast(`${e.nom} → ${dest ? dest.nom : "Tout en haut"}`, () => {
     const now = elements.get(id);
@@ -1438,9 +1720,47 @@ document.addEventListener("click", ev => {
   if ((b = el("[data-vib-choix]"))) { changerReglage("vibrations", b.dataset.vibChoix === "oui"); afficherReglages(); vibrer("succes"); return; }
   if ((b = el("[data-cols-choix]"))) { changerReglage("colonnes", b.dataset.colsChoix); document.documentElement.dataset.cols = b.dataset.colsChoix; afficherReglages(); return; }
   if ((b = el("[data-anim-choix]"))) { changerReglage("animations", b.dataset.animChoix); document.documentElement.dataset.anim = b.dataset.animChoix; afficherReglages(); return; }
-  if (t === $("ecran-reglages") || t === $("ecran-theme") || t === $("ecran-archive")) { naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : ""); return; }
+  if (t === $("ecran-reglages") || t === $("ecran-theme") || t === $("ecran-archive") || t === $("ecran-etiquettes")) { naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : ""); return; }
   if ((b = el("[data-restaurer]"))) { restaurer(b.dataset.restaurer); return; }
   if ((b = el("[data-supprimer-def]"))) { supprimerDefinitif(b.dataset.supprimerDef); return; }
+  // Réglages › Statuts et tags
+  if (el("#ecran-etiquettes") && !$("ecran-etiquettes").hidden) {
+    if (el("[data-action-etiq='retour']")) { if (etiq.multi) retour(); else naviguer("reglages"); return; }
+    if ((b = el("[data-multi-coche]"))) {
+      const id = b.dataset.multiCoche;
+      etiq.coches.has(id) ? etiq.coches.delete(id) : etiq.coches.add(id);
+      vibrer("tic"); majMulti(); return;
+    }
+    if (el("[data-multi-ok]")) { finirMulti(); return; }
+    if ((b = el("[data-etiq-menu]"))) { etiq.menu = etiq.menu === b.dataset.etiqMenu ? "" : b.dataset.etiqMenu; afficherEtiquettes(); return; }
+    if ((b = el("[data-etiq-voir]"))) {
+      const { sorte, val } = cleEtiq(b.dataset.etiqVoir);
+      etiq.menu = "";
+      $("recherche").value = sorte === "t" ? "#" + val : "";
+      filtre = sorte === "s" ? val : "";
+      naviguer("");
+      return;
+    }
+    if ((b = el("[data-etiq-multi]"))) { etiq.multi = b.dataset.etiqMulti; etiq.menu = ""; etiq.coches.clear(); etiq.cherche = ""; afficherEtiquettes(); return; }
+    if ((b = el("[data-etiq-suppr]"))) { supprimerEtiq(b.dataset.etiqSuppr); return; }
+    if ((b = el("[data-etiq-nouveau]"))) { nouvelleEtiq(b.dataset.etiqNouveau); return; }
+    if ((b = el("[data-etiq-coul]"))) {
+      const { sorte, val } = cleEtiq(etiq.ouvert), c = b.dataset.etiqCoul;
+      if (sorte === "t") donnees.tagsCouleurs[val] = c;
+      else donnees.statuts = donnees.statuts.map(s => s.id === val ? { ...s, couleur: c } : s);
+      sauverDonnees(); vibrer("tic"); rafraichir();
+      return;
+    }
+    if (el(".deplie")) return;   // dans l'éditeur ouvert (nom) : rien d'autre
+    if ((b = el("[data-etiq]"))) {
+      const k = b.dataset.etiq;
+
+      etiq.ouvert = etiq.ouvert === k ? "" : k; etiq.menu = "";
+      afficherEtiquettes(); vibrer("tic");
+      return;
+    }
+    if (etiq.menu) { etiq.menu = ""; afficherEtiquettes(); }
+  }
 
   // Voile : toucher le fond sombre ferme
   if (t === $("voile")) { retour(); return; }
@@ -1451,13 +1771,16 @@ document.addEventListener("click", ev => {
       const a = b.dataset.action;
       if (a === "fermer") retour();
       else if (a === "menu") menu.hidden = !menu.hidden;
-      else if (a === "plus-details") {
-        const bloc = $("voile").querySelector(".f-plus"), ouvre = bloc.hidden;
+      else if (a === "plus-details" || a === "achat-voir") {
+        const bloc = $("voile").querySelector(".f-plus"), bouton = $("voile").querySelector(".plus-details");
+        const ouvre = a === "achat-voir" || bloc.hidden;
         bloc.hidden = !ouvre;
-        b.setAttribute("aria-expanded", ouvre);
-        b.querySelector("span span").textContent = ouvre ? "Moins de détails" : "Plus de détails";
+        bouton.setAttribute("aria-expanded", ouvre);
+        bouton.querySelector("span span").textContent = ouvre ? "Moins de détails" : "Plus de détails";
+        if (a === "achat-voir") bloc.scrollIntoView({ block: "nearest", behavior: animationsReduites() ? "auto" : "smooth" });
         vibrer("tic");
       }
+      else if (a === "voir-photo") voirImage(elements.get(voileId).photo);
       else if (a === "modifier") remplacer("modifier=" + voileId);
       else if (a === "ajouter-ici") remplacer("ajouter=" + voileId);
       else if (a === "supprimer") supprimer(voileId);
@@ -1496,51 +1819,58 @@ document.addEventListener("click", ev => {
       else if (a === "photo") $("f-fichier").click();
       else if (a === "retirer-photo") { form.photo = ""; majPhotoForm(); }
       else if (a === "enreg-autre") enregistrerFormulaire(true);
+      else if (a === "photo-menu") { if (form.photo) { form.panneau = form.panneau === "photo" ? "" : "photo"; majForm(); } else $("f-fichier").click(); }
+      else if (a === "note-ajout") { b.hidden = true; $("f-note").hidden = false; $("f-note").focus(); ajusterNote(); }
+      else if (a === "achat-form") { $("fm-achat").hidden = !$("fm-achat").hidden; vibrer("tic"); }
+      else if (a === "fqte-plus" || a === "fqte-moins") {
+        const q = $("f-qte"), v = parseInt(q.value, 10);
+        q.value = a === "fqte-plus" ? (Number.isFinite(v) ? v + 1 : 1) : (Number.isFinite(v) && v > 0 ? v - 1 : Number.isFinite(v) ? 0 : "");
+        vibrer("tic");
+      }
       return;
     }
     if ((b = el("[data-raison]"))) { archiver(voileId, b.dataset.raison); return; }
-    if ((b = el("[data-ic]"))) {   // icône au choix (formulaire)
-      form.ic = b.dataset.ic;
-      $("voile").querySelectorAll("[data-ic]").forEach(x => x.setAttribute("aria-pressed", x === b));
-      $("voile").querySelector(".f-ic-actuelle").innerHTML = icone(form.ic ? "i-" + form.ic : TYPES[form.type].ic);
-      vibrer("tic"); return;
-    }
-    if ((b = el("[data-couleur]"))) {
-      form.couleur = b.dataset.couleur;
-      $("voile").querySelectorAll("[data-couleur]").forEach(x => x.setAttribute("aria-pressed", x === b));
-      vibrer("tic"); return;
-    }
-    if ((b = el("[data-etat]"))) {
-      const k = b.dataset.etat;
-      if (k === "mobile") { form.mobile = !form.mobile; if (form.mobile && form.etat === "aranger") form.etat = ""; }
-      else { form.etat = form.etat === k ? "" : k; if (k === "aranger") form.mobile = false; }
-      $("voile").querySelectorAll("[data-etat]").forEach(x => x.setAttribute("aria-pressed", x.dataset.etat === "mobile" ? form.mobile : x.dataset.etat === form.etat));
+    // --- Formulaire : panneaux qui se déplient (un seul à la fois), icône, couleur, statut, tags ---
+    if ((b = el("[data-panneau]"))) {
+      form.panneau = form.panneau === b.dataset.panneau ? "" : b.dataset.panneau;
+      form.cherche = "";
+      majForm(); vibrer("tic");
+      if (form.panneau === "tags" && matchMedia("(pointer: fine)").matches) $("f-tag-cherche")?.focus();   // tel : pas de clavier imposé
       return;
     }
+    if ((b = el("[data-ic]"))) { form.ic = b.dataset.ic; majForm(); vibrer("tic"); return; }
+    if ((b = el("[data-couleur]"))) { form.couleur = b.dataset.couleur; majForm(); vibrer("tic"); return; }
+    if ((b = el("[data-fstatut]"))) {
+      form.etat = b.dataset.fstatut;
+      if (form.etat === "aranger") form.mobile = false;   // « à ranger » et « mobile » s'excluent
+      form.panneau = ""; majForm(); vibrer("tic"); return;
+    }
+    if (el("[data-fmobile]")) {
+      form.mobile = !form.mobile;
+      if (form.mobile && form.etat === "aranger") form.etat = "";
+      majForm(); vibrer("tic"); return;
+    }
+    if ((b = el("[data-ftag]"))) { basculerTag(b.dataset.ftag); return; }
+    if ((b = el("[data-ftag-creer]"))) { basculerTag(b.dataset.ftagCreer); form.cherche = ""; $("f-tag-cherche").value = ""; majGrilleTags(); return; }
     if ((b = el("[data-ans]"))) {   // garantie = date d'achat (ou aujourd'hui) + 1 ou 2 ans
       const d = $("f-date").value ? new Date($("f-date").value + "T12:00") : new Date();
       d.setFullYear(d.getFullYear() + +b.dataset.ans);
       $("f-garantie").value = d.toISOString().slice(0, 10);
+      majAchatResume();
       return;
     }
-    if ((b = el("[data-ouvrir-k]"))) {   // une puce « Contient » de la fiche
+    if ((b = el("[data-ouvrir-k]"))) {   // contenu de la fiche (tuile ou ligne)
       const k = elements.get(b.dataset.ouvrirK);
       if (k) { $("recherche").value = ""; ouvrirElement(k, b); }
       return;
     }
-    if ((b = el("[data-vers]"))) { $("recherche").value = ""; remplacer("dans=" + b.dataset.vers); return; }
-    if ((b = el("[data-tag]"))) { $("recherche").value = "#" + b.dataset.tag; remplacer(""); return; }
+    if ((b = el("[data-vers]"))) { $("recherche").value = ""; remplacer(b.dataset.vers ? "dans=" + b.dataset.vers : ""); return; }
+    if ((b = el("[data-tag]"))) { $("recherche").value = "#" + b.dataset.tag; filtre = ""; remplacer(""); return; }
     if ((b = el("[data-type]"))) {
       form.type = b.dataset.type;
-      $("voile").querySelectorAll("[data-type]").forEach(x => x.setAttribute("aria-pressed", x === b));
-      if (form.accueil) { form.parent = parentAccueil(form.type); $("voile").querySelector(".f-ou span").innerHTML = ouTexte(); }
-      $("f-sert").hidden = !sertVisible(form.type, elements.get(form.id));
+      if (form.accueil) form.parent = parentAccueil(form.type);
+      form.panneau = ""; majForm(); vibrer("tic");
       return;
-    }
-    if ((b = el("[data-sugg]"))) {
-      const v = $("f-tags").value.trim().replace(/,\s*$/, "");
-      $("f-tags").value = (v ? v + ", " : "") + b.dataset.sugg;
-      majSuggestions(); return;
     }
     if ((b = el("[data-dest]"))) { const id = voileId; retour(); deplacer(id, b.dataset.dest); return; }
     return;
@@ -1641,10 +1971,15 @@ document.addEventListener("input", ev => {
   if (ev.target.id === "ar-nom") majBarreAjout();
   else if (ev.target.id === "recherche") afficherAccueil();
   else if (ev.target.id === "archive-cherche") afficherArchive();
-  else if (ev.target.id === "f-tags") majSuggestions();
+  else if (ev.target.id === "f-tag-cherche") { form.cherche = ev.target.value; majGrilleTags(); }
+  else if (ev.target.id === "f-note" || ev.target.id === "f-sert") ajusterNote();
+  else if (["f-date", "f-prix", "f-garantie"].includes(ev.target.id)) majAchatResume();
+  else if (ev.target.id === "f-nom") ev.target.classList.remove("manque");
+  else if (ev.target.id === "multi-cherche") { etiq.cherche = ev.target.value; majMulti(); }
 });
 document.addEventListener("change", ev => {
   if (ev.target.dataset.verif) vibrer("tic");
+  if (ev.target.id === "etiq-nom" && etiq.ouvert) renommerEtiq(etiq.ouvert, ev.target.value);
   if (ev.target.id === "esc-de" || ev.target.id === "esc-a") { changerReglage(ev.target.id === "esc-de" ? "escDe" : "escA", ev.target.value); afficherAccueil(); }
 });
 document.addEventListener("change", async ev => {
@@ -1661,6 +1996,13 @@ document.addEventListener("keydown", ev => {
   if (ev.key === "Escape" && (!$("voile").hidden || pileBoites.length)) retour();
   // Entrée dans le nom = enregistrer (pas de saut à la ligne inutile)
   if (ev.key === "Enter" && ev.target.id === "f-nom") { ev.preventDefault(); enregistrerFormulaire(false); }
+  if (ev.key === "Enter" && ev.target.id === "etiq-nom") { ev.preventDefault(); ev.target.blur(); }
+  if (ev.key === "Enter" && ev.target.id === "f-sert") { ev.preventDefault(); enregistrerFormulaire(false); }   // une seule ligne : Entrée = enregistrer
+  // Entrée dans « chercher un tag » : ajoute (ou crée) le tag tapé, sans enregistrer la fiche
+  if (ev.key === "Enter" && ev.target.id === "f-tag-cherche") {
+    ev.preventDefault();
+    if (ev.target.value.trim()) { basculerTag(ev.target.value); form.cherche = ""; ev.target.value = ""; majGrilleTags(); }
+  }
 });
 $("btn-connexion").addEventListener("click", seConnecter);
 $("btn-deconnexion").addEventListener("click", () => signOut(auth).then(() => location.reload()));
@@ -2027,7 +2369,7 @@ const COLONNES_ARCHIVE = [
 const iso = ms => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 function ligneXL(e) {
   const der = e.historique[e.historique.length - 1];
-  return { nom: e.nom, type: TYPES[e.type].nom, sertA: e.sertA, quantite: e.quantite ?? "", etat: ETATS[e.etat] || "", mobile: e.mobile ? "Oui" : "", couleur: e.couleur, ic: ICONES_CHOIX[e.ic] || "",
+  return { nom: e.nom, type: TYPES[e.type].nom, sertA: e.sertA, quantite: e.quantite ?? "", etat: statutDe(e.etat)?.nom || "", mobile: e.mobile ? "Oui" : "", couleur: e.couleur, ic: ICONES_CHOIX[e.ic] || "",
     chemin: cheminTexte(e), tags: e.tags.join(", "), note: e.note, achete: e.achat?.date || "", garantie: e.achat?.garantie || "",
     prix: e.achat?.prix ?? "", deplace: der ? dateCourte(der.le) : "", id: e.id, parent: e.parent, _image: e.photo || undefined,
     raison: e.archive ? RAISONS[e.archive.raison] : "", sorti: e.archive ? iso(e.archive.le) : "", de: e.archive?.de || "", avec: e.archive?.avec || "" };
@@ -2095,7 +2437,7 @@ $("fichier-import").addEventListener("change", async ev => {
         const sorti = Date.parse(lire(rang, "sorti le"));
         lus.push({ id: lire(rang, "id") || nouvelId(), nom, type: typeDe(lire(rang, "type")), parentId: lire(rang, "dans (id)"),
           chemin: archive ? "" : lire(rang, "emplacement"), tags: lire(rang, "tags").split(",").map(t => t.trim()).filter(Boolean),
-          note: lire(rang, "note"), sertA: lire(rang, "sert a"), photo: images.get(n) || "", quantite: lire(rang, "quantite"), etat: cleDe(ETATS, lire(rang, "etat")),
+          note: lire(rang, "note"), sertA: lire(rang, "sert a"), photo: images.get(n) || "", quantite: lire(rang, "quantite"), etat: cleDe(Object.fromEntries(statutsExclusifs().map(s => [s.id, s.nom])), lire(rang, "etat")),
           mobile: /^(oui|x|1|vrai)$/i.test(lire(rang, "mobile")),
           couleur: simplifier(lire(rang, "couleur")), ic: cleDe(ICONES_CHOIX, lire(rang, "icone")),
           achat: { date: lire(rang, "achete le"), garantie: lire(rang, "garantie"), prix: lire(rang, "prix").replace(",", ".") || null },

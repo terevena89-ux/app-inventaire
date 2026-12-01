@@ -1,6 +1,12 @@
 # Inventaire — journal des nouveautés
 
 
+## 0.10.0 — 2026-12-01
+- **Fiches refaites** : pop-up au centre (75 % de l’écran au plus, le reste défile dedans) ; haut teinté de la couleur de l’élément, grande photo ou icône ; chemin | catégorie sur une ligne ; encadré « Sert à » + note ; #tags colorés ; contenu en tuiles (rangements) et sur 2 colonnes (objets).
+- **Modifier refait** : même allure que la fiche ; nom écrit dans le titre, Enregistrer (disquette verte) en haut, croix rouge ; photo et icône + couleur sur la vignette ; type, statut et tags se déplient dans le pop-up ; quantité et achat discrets en bas.
+- Clavier ouvert : le pop-up se centre au-dessus du clavier.
+- **Réglages › Statuts et tags** : créer / renommer / colorer statuts et tags, voir ceux qui les ont, les ajouter à plusieurs d’un coup, supprimer (avec Annuler).
+
 ## 0.9.7 — 2026-12-01
 - Dans le chemin en haut, le lieu principal est remplacé par une petite maison (la toucher ramène à l’accueil).
 
