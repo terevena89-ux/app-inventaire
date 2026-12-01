@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.9.6";
+const VERSION = "v0.9.7";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -621,7 +621,10 @@ function afficherTete(cur) {
     const titre = meuble
       ? `<div class="t-titre"><b data-fiche="${meuble.id}">${echapper(meuble.nom)}</b><span class="case-titre" data-fiche="${cur.id}">${icone(icDe(cur))}${echapper(cur.nom)}</span></div>`
       : `<div class="t-titre"><b data-fiche="${cur.id}">${echapper(cur.nom)}</b>
-        <span class="t-fil">${anc.length ? anc.map(a => `<button class="fil-bout" data-dans="${a.id}">${echapper(a.nom)}</button>`).join(`<span class="sep">›</span>`)
+        <span class="t-fil">${anc.length ? anc.map(a => a.principal && !a.parent
+            // lieu principal = l'accueil : une maison. data-dans garde l'id pour y déposer en glissant ; le toucher ramène à l'accueil
+            ? `<button class="fil-bout" data-dans="${a.id}" data-accueil aria-label="${echapper(a.nom)}">${icone("home")}</button>`
+            : `<button class="fil-bout" data-dans="${a.id}">${echapper(a.nom)}</button>`).join(`<span class="sep">›</span>`)
           : `<button class="fil-bout" data-dans="">${icone("home")}Accueil</button>`}</span></div>`;
     h = `<button class="btn-icone" data-action="remonter" aria-label="Remonter">${icone("arrow-left")}</button>${titre}
       <button class="btn-icone" data-action="chercher-ici" aria-label="Chercher ici" aria-pressed="${rechercheIci}">${icone("search")}</button>
@@ -1586,7 +1589,7 @@ document.addEventListener("click", ev => {
     return;
   }
   if (t.classList.contains("pb-fond")) { naviguer(COUCHES.includes(cleDe(hashSous)) ? "" : hashSous); return; }
-  if ((b = el("[data-dans]"))) { $("recherche").value = ""; b.dataset.dans ? aller("dans=" + b.dataset.dans) : remplacer(""); return; }
+  if ((b = el("[data-dans]"))) { $("recherche").value = ""; b.dataset.dans && !b.hasAttribute("data-accueil") ? aller("dans=" + b.dataset.dans) : remplacer(""); return; }
   if ((b = el("[data-fiche]"))) { aller("fiche=" + b.dataset.fiche); return; }
   if ((b = el("[data-plan-edit]"))) { aller("plan=" + b.dataset.planEdit); return; }
   // Vue de face

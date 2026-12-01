@@ -1,6 +1,9 @@
 # Inventaire — journal des nouveautés
 
 
+## 0.9.7 — 2026-12-01
+- Dans le chemin en haut, le lieu principal est remplacé par une petite maison (la toucher ramène à l’accueil).
+
 ## 0.9.6 — 2026-12-01
 - Le titre en haut est sur fond uni avec un trait fin dessous ; seul lui reste collé, le plan défile avec la liste et a un fond plus clair.
 - Titres de section (« Meubles », « Objets »…) plus gros et plus foncés.
