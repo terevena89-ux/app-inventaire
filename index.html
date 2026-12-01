@@ -56,7 +56,8 @@
   <div id="vue-onglet" class="liste" hidden></div>
   <!-- Ajout rapide : on tape un nom, Entrée, c'est rangé ici -->
   <form id="ajout-rapide" class="ajout-rapide" autocomplete="off" hidden>
-    <select id="ar-type" aria-label="Type"></select>
+    <select id="ar-type" aria-label="Type" hidden></select>
+    <button type="button" id="ar-type-b" class="ty-choix" data-choix-type></button>
     <input id="ar-nom" maxlength="80" enterkeyhint="send" placeholder="Ajouter ici" aria-label="Nom">
     <button type="button" class="btn-icone" id="ar-photo" aria-label="Photo"><svg class="ic"><use href="icones/icones.svg#camera"></use></svg></button>
     <button type="submit" class="btn-icone ar-ok" id="ar-ok" aria-label="Ajouter" hidden><svg class="ic"><use href="icones/icones.svg#plus"></use></svg></button>

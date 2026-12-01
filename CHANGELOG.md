@@ -1,6 +1,17 @@
 # Inventaire — journal des nouveautés
 
 
+## 0.10.1 — 2026-12-01
+- Excel : nouvel onglet « Statuts et tags » (statuts perso, couleurs des tags) + lieu principal, ordre et anciens endroits ; tout revient à la réimportation.
+- Fiche : toucher le statut permet de le changer (petite bulle).
+- Modifier : Statut, Tags, Type et Photo s’ouvrent en bulle par-dessus ; quitter avec des changements demande « Enregistrer les modifications ? ».
+- Chemin : contenants en petites icônes, seul le dernier est écrit.
+- Dans un contenant : son icône / sa photo devant le titre (ouvre la fiche) ; œil à la place de ⋯.
+- Pop-up des boîtes refait comme la fiche (centré, haut teinté, liste, sans croix) ; boîte dans la boîte : la précédente dépasse au-dessus.
+- Boîte vide : ouvre directement sa fiche ; objet qui contient des choses : s’ouvre comme une boîte.
+- Choix du type dans les barres d’ajout : en bulle.
+- Interrupteur Mobile remis à la bonne taille.
+
 ## 0.10.0 — 2026-12-01
 - **Fiches refaites** : pop-up au centre (75 % de l’écran au plus, le reste défile dedans) ; haut teinté de la couleur de l’élément, grande photo ou icône ; chemin | catégorie sur une ligne ; encadré « Sert à » + note ; #tags colorés ; contenu en tuiles (rangements) et sur 2 colonnes (objets).
 - **Modifier refait** : même allure que la fiche ; nom écrit dans le titre, Enregistrer (disquette verte) en haut, croix rouge ; photo et icône + couleur sur la vignette ; type, statut et tags se déplient dans le pop-up ; quantité et achat discrets en bas.

@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.10.0";
+const VERSION = "v0.10.1";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -336,6 +336,9 @@ function cibleRetour() {
 }
 function retour() {
   if (document.querySelector(".visionneuse")) { document.querySelectorAll(".visionneuse").forEach(v => v.remove()); return true; }
+  const conf = $("voile").querySelector(".confirme");
+  if (conf) { conf.remove(); return true; }   // retour pendant « Enregistrer ? » = continuer à modifier
+  if (voileType === "form" && form && !form.lacher && form.depart && signatureForm() !== form.depart) { demanderQuitter(); return true; }
   if (cleDe(hashActuel) === "etiquettes" && etiq.multi) { etiq.multi = ""; etiq.coches.clear(); etiq.cherche = ""; afficherEtiquettes(); return true; }
   const c = cibleRetour();
   if (c === null) return false;
@@ -373,14 +376,30 @@ function ouvrirVoile(html, type, id = "", classe = "") {
 }
 // Clavier ouvert (Android) : seule la zone visible rétrécit ; le voile la suit pour que le pop-up se centre au-dessus
 function majViewport() {
-  const v = window.visualViewport, voile = $("voile");
-  if (!v || voile.hidden) return;
+  const v = window.visualViewport, voile = $("voile"), boites = $("boites");
+  if (!v) return;
+  if (!boites.hidden) { boites.style.top = v.offsetTop + "px"; boites.style.height = v.height + "px"; boites.style.bottom = "auto"; placerPile(); }
+  if (voile.hidden) return;
   voile.style.top = v.offsetTop + "px";
   voile.style.height = v.height + "px";
   // La case où l'on tape reste visible quand le pop-up rapetisse
   const a = document.activeElement;
   if (a && voile.contains(a) && a.matches("input, textarea")) setTimeout(() => a.scrollIntoView({ block: "nearest" }), 60);
 }
+// Bulle (statut, tags…) : posée par rapport à l'écran pour ne pas être coupée par le bas d'un pop-up court ;
+// s'ouvre vers le haut s'il y a plus de place au-dessus.
+function placerBulle() {
+  const b = $("voile").querySelector(".fm-bulle");
+  if (!b) return;
+  const r = b.parentElement.getBoundingClientRect(), H = window.visualViewport?.height || innerHeight, haut = window.visualViewport?.offsetTop || 0;
+  const dessous = H - (r.top - haut) - 12, dessus = r.top - haut - 12;
+  const enHaut = dessous < 220 && dessus > dessous;
+  Object.assign(b.style, { position: "fixed", left: r.left + "px", width: r.width + "px", right: "auto",
+    top: enHaut ? "auto" : r.top + 4 + "px", bottom: enHaut ? innerHeight - r.top + 4 + "px" : "auto",
+    maxHeight: Math.max(140, Math.min(320, enHaut ? dessus : dessous)) + "px" });
+}
+document.addEventListener("scroll", () => placerBulle(), true);
+window.visualViewport?.addEventListener("resize", placerBulle);
 window.visualViewport?.addEventListener("resize", majViewport);
 window.visualViewport?.addEventListener("scroll", majViewport);
 function fermerVoile() { cancelAnimationFrame(animEndroit); clearTimeout(animEndroit); $("voile").hidden = true; $("voile").innerHTML = ""; voileType = voileId = ""; form = null; }
@@ -644,6 +663,32 @@ function majBarreAjout() {
   $("ar-nom").placeholder = tete ? `Ajouter dans ${tete.nom}` : "Ajouter";
   $("ar-photo").innerHTML = ar.photo ? `<img src="${ar.photo}" alt="">` : icone("camera");
   $("ar-ok").hidden = !$("ar-nom").value.trim();
+  $("ar-type-b").innerHTML = (TYPES[$("ar-type").value]?.nom || "Objet") + icone("chevron-down");
+}
+// Choix du type dans les barres d'ajout (en bas de l'écran, ou d'une boîte) : petite bulle au-dessus du bouton
+let choixType = null;   // { bouton, bulle }
+function ouvrirChoixType(bouton) {
+  const ouvert = choixType?.bouton === bouton;
+  fermerChoixType();
+  if (ouvert) return;
+  const pb = bouton.closest(".pb-ajout"), courant = pb ? pb.dataset.type : $("ar-type").value;
+  const d = document.createElement("div");
+  d.className = "fm-panneau fm-bulle choix-type";
+  d.innerHTML = `<div class="fm-liste">${ORDRE_TYPES.map(t => `<button type="button" data-type-choisi="${t}" aria-pressed="${t === courant}">${icone(TYPES[t].ic)}<span>${TYPES[t].nom}</span>${t === courant ? icone("check") : ""}</button>`).join("")}</div>`;
+  document.body.appendChild(d);
+  const r = bouton.getBoundingClientRect();
+  Object.assign(d.style, { position: "fixed", left: Math.max(8, Math.min(r.left, innerWidth - 208)) + "px", right: "auto", width: "200px",
+    top: "auto", bottom: innerHeight - r.top + 6 + "px", maxHeight: Math.max(160, Math.min(330, r.top - 12)) + "px", zIndex: 60 });
+  choixType = { bouton, bulle: d };
+  vibrer("tic");
+}
+function fermerChoixType() { choixType?.bulle.remove(); choixType = null; }
+function choisirType(t) {
+  const { bouton } = choixType, pb = bouton.closest(".pb-ajout");
+  if (pb) { pb.dataset.type = t; bouton.innerHTML = TYPES[t].nom + icone("chevron-down"); pb.querySelector(".pb-nom").focus(); }
+  else { $("ar-type").value = t; majBarreAjout(); }
+  fermerChoixType();
+  vibrer("tic");
 }
 function ajouterRapide() {
   const nom = $("ar-nom").value.trim();
@@ -674,9 +719,12 @@ function afficherTete(cur) {
             ? `<button class="fil-bout" data-dans="${a.id}" data-accueil aria-label="${echapper(a.nom)}">${icone("home")}</button>`
             : `<button class="fil-bout" data-dans="${a.id}">${echapper(a.nom)}</button>`).join(`<span class="sep">›</span>`)
           : `<button class="fil-bout" data-dans="">${icone("home")}Accueil</button>`}</span></div>`;
-    h = `<button class="btn-icone" data-action="remonter" aria-label="Remonter">${icone("arrow-left")}</button>${titre}
+    // Icône ou photo du contenant devant le titre : la toucher (ou le titre) ouvre sa fiche
+    const tv = meuble || cur;
+    h = `<button class="btn-icone" data-action="remonter" aria-label="Remonter">${icone("arrow-left")}</button>
+      <button class="t-vign" data-fiche="${tv.id}" aria-label="Fiche de ${echapper(tv.nom)}">${vignette(tv)}</button>${titre}
       <button class="btn-icone" data-action="chercher-ici" aria-label="Chercher ici" aria-pressed="${rechercheIci}">${icone("search")}</button>
-      <button class="btn-icone" data-fiche="${cur.id}" aria-label="Fiche">${icone("dots")}</button>`;
+      <button class="btn-icone" data-fiche="${cur.id}" aria-label="Voir la fiche">${icone("eye")}</button>`;
   } else {
     h = `<h1 class="logo"><img src="icones/icone.svg" alt="">Inventaire</h1>
       <button class="btn-icone" id="btn-vues" aria-label="Tout voir">${icone("liste-chemin")}</button>
@@ -809,7 +857,8 @@ const animMax = () => reglages.animations === "max" && !animationsReduites();
 function ouvrirElement(e, source) {
   if (!e) return;
   sourceOuverture = source?.getBoundingClientRect?.() || null;
-  if (e.type === "boite") aller("boite=" + e.id);
+  // Boîte (ou objet qui contient des choses) : pop-up de son contenu ; boîte vide : directement sa fiche
+  if (e.type === "boite" || (e.type === "objet" && enfants(e.id).length)) aller((enfants(e.id).length ? "boite=" : "fiche=") + e.id);
   else if (!estContenant(e)) aller("fiche=" + e.id);
   else if (e.type === "case" && source && !animationsReduites()) entrerCase(e, source);
   else aller("dans=" + e.id);
@@ -892,21 +941,39 @@ function majBoites(partis = [], nouvelle = false) {
   });
   // Lâcher un objet sur le fond = le ranger dans ce qui est en dessous (boîte d'avant, ou l'écran ouvert)
   fond.dataset.depot = pileBoites.length > 1 ? pileBoites.at(-2).id : dansId;
+  placerPile();
 }
+// Pop-up d'une boîte (v0.10.1) : même haut que la fiche (teinte, vignette, chemin | catégorie), contenu en liste
+// (glisser possible), barre d'ajout en bas. ⛶ = plein écran, œil = fiche. Pas de croix : on ferme en touchant à côté.
 function remplirCarte(c, id, niveau) {
   const e = elements.get(id), kids = enfants(id);
   if (!c.firstChild) c.innerHTML = `<div class="pb-tete"></div><div class="pb-corps"></div>
-    <form class="pb-ajout" autocomplete="off"><input class="pb-nom" maxlength="80" enterkeyhint="send" aria-label="Nom"><button type="submit" class="btn-icone ar-ok" aria-label="Ajouter">${icone("plus")}</button></form>`;
+    <form class="pb-ajout" autocomplete="off" data-type="objet"><button type="button" class="ty-choix" data-choix-type>${TYPES.objet.nom}${icone("chevron-down")}</button>
+      <input class="pb-nom" maxlength="80" enterkeyhint="send" aria-label="Nom"><button type="submit" class="btn-icone ar-ok" aria-label="Ajouter">${icone("plus")}</button></form>`;
   c.style.setProperty("--niv", niveau);
-  c.querySelector(".pb-tete").innerHTML = `${niveau ? `<button class="btn-icone" data-pb="retour" aria-label="Retour">${icone("arrow-left")}</button>` : ""}${vignette(e)}
-    <b data-fiche="${id}">${echapper(e.nom)}</b>
-    <button class="btn-icone" data-pb="plein" aria-label="Plein écran">${icone("maximize")}</button>
-    <button class="btn-icone" data-fiche="${id}" aria-label="Fiche">${icone("dots")}</button>
-    <button class="btn-icone" data-pb="fermer" aria-label="Fermer">${icone("x")}</button>`;
-  c.querySelector(".pb-corps").innerHTML = (e.sertA ? `<p class="sert">${echapper(e.sertA)}</p>` : "")
+  c.className = c.className.replace(/\s*coul-\S+/g, "") + (e.couleur ? " coul-" + e.couleur : "");
+  c.querySelector(".pb-tete").innerHTML = `${niveau ? `<button class="btn-icone pb-retour" data-pb="retour" aria-label="Retour">${icone("arrow-left")}</button>` : ""}
+    <button class="pb-vign" data-fiche="${id}" aria-label="Fiche">${vignette(e)}</button>
+    <div class="fx-titre"><div class="fx-nom-l"><b data-fiche="${id}">${echapper(e.nom)}</b>
+      <button class="btn-icone" data-pb="plein" aria-label="Plein écran">${icone("maximize")}</button>
+      <button class="btn-icone" data-fiche="${id}" aria-label="Voir la fiche">${icone("eye")}</button></div>
+      ${cheminLigneHTML(e, false)}</div>`;
+  c.querySelector(".pb-corps").innerHTML = (e.sertA ? `<div class="fx-sert pb-sert"><span class="fx-sert-t">${echapper(e.sertA)}</span></div>` : "")
     + `<div class="pb-liste objets" data-depot="${id}">${kids.length ? kids.map(k => ligneHTML(k)).join("") : `<div class="vide">Vide</div>`}</div>`;
   c.querySelector(".pb-nom").placeholder = `Ajouter dans ${e.nom}`;
   c.querySelector(".pb-ajout").hidden = reglages.ajout === "menu";
+}
+// Boîte dans la boîte : la nouvelle est centrée, celles d'avant dépassent juste au-dessus (bandeau de 30 px chacune)
+function placerPile() {
+  const cartes = [...$("boites").querySelectorAll(".pb:not(.part)")];
+  const devant = cartes.at(-1);
+  if (!devant) return;
+  Object.assign(devant.style, { top: "", height: "" });   // la boîte de devant : centrée par le CSS
+  const r = devant.getBoundingClientRect(), haut = r.top - $("boites").getBoundingClientRect().top;
+  cartes.slice(0, -1).reverse().forEach((c, i) => {
+    const decale = 30 * Math.min(i + 1, 3);
+    Object.assign(c.style, { top: haut - decale + "px", height: r.height + decale + "px" });
+  });
 }
 function animerCarte(c, depuis) {
   if (animationsReduites()) return;
@@ -943,7 +1010,7 @@ function fermerCarte(c, depuis) {
 function ajouterDansBoite(form) {
   const champ = form.querySelector(".pb-nom"), nom = champ.value.trim(), id = form.closest(".pb")?.dataset.boite;
   if (!nom || !elements.has(id)) return;
-  const e = normaliser(nouvelId(), { nom, type: "objet", parent: id, historique: [], cree: Date.now() });
+  const e = normaliser(nouvelId(), { nom, type: form.dataset.type || "objet", parent: id, historique: [], cree: Date.now() });
   ecrire([e]);
   champ.value = "";
   champ.focus();
@@ -1045,15 +1112,17 @@ let sensQte = "";   // le chiffre de la quantité « roule » vers le haut ou le
 const vignetteGrande = e => e.photo
   ? `<button class="fx-vign" data-action="voir-photo" aria-label="Voir la photo"><img src="${e.photo}" alt=""></button>`
   : `<span class="fx-vign vign t-${e.type}${e.couleur ? " coul-" + e.couleur : ""}">${icone(icDe(e))}</span>`;
-// Chemin sur une seule ligne : les 2 contenants les plus proches (« … » avant), chaque nom coupé si trop long ;
-// le lieu principal = une maison. Toujours suivi de la catégorie.
+// Chemin sur une seule ligne : chaque contenant en petite icône (son nom au toucher long / lecteur d'écran),
+// seul le plus proche est écrit en entier (coupé si trop long). Lieu principal = maison. Plus de 5 icônes : « … » avant.
 function bouts(liste, cliquable) {
-  const plus = liste.length > 2 && !(liste.length === 3 && liste[0].principal && !liste[0].parent);
-  const vus = plus ? liste.slice(-2) : liste;
-  return (plus ? `<span class="fx-plus">…</span><span class="sep">›</span>` : "") + vus.map(a => {
-    const maison = a.principal && !a.parent, txt = maison ? icone("home") : echapper(a.nom);
-    return cliquable ? `<button data-vers="${maison ? "" : a.id}"${maison ? ` class="maison" aria-label="${echapper(a.nom)}"` : ""}>${txt}</button>` : `<span${maison ? ` class="maison"` : ""}>${txt}</span>`;
-  }).join(`<span class="sep">›</span>`);
+  const avant = liste.slice(0, -1), dernier = liste.at(-1), cache = Math.max(0, avant.length - 5);
+  const bout = (a, ic) => {
+    const maison = a.principal && !a.parent, txt = ic || maison ? icone(maison ? "home" : icDe(a)) : echapper(a.nom);
+    const attrs = `${ic || maison ? ` class="fx-ic" title="${echapper(a.nom)}" aria-label="${echapper(a.nom)}"` : ""}`;
+    return cliquable ? `<button data-vers="${maison ? "" : a.id}"${attrs}>${txt}</button>` : `<span${attrs}>${txt}</span>`;
+  };
+  return [...(cache ? [`<span class="fx-plus">…</span>`] : []), ...avant.slice(cache).map(a => bout(a, true)), ...(dernier ? [bout(dernier, false)] : [])]
+    .join(`<span class="sep">›</span>`);
 }
 function cheminLigneHTML(e, cliquable) {
   const anc = ancetres(e);
@@ -1065,9 +1134,11 @@ const tagsHTML = (tags, cliquable) => tags.map(t => cliquable
   ? `<button class="fx-tag" data-tag="${echapper(t)}"><b style="color:${couleurTag(t)}">#</b>${echapper(t)}</button>`
   : `<span class="fx-tag"><b style="color:${couleurTag(t)}">#</b>${echapper(t)}</span>`).join("");
 const garantieOk = a => a?.garantie && new Date(a.garantie + "T23:59") >= new Date();
+let statutFiche = false;   // bulle « changer le statut » ouverte sur la fiche
 function ouvrirFiche(id) {
   const e = elements.get(id);
   if (!e) { fermerVoile(); return; }
+  if (voileType !== "fiche" || voileId !== id) statutFiche = false;
   const kids = enfants(id), anc = ancetres(e), cont = estContenant(e);
   const rangements = kids.filter(estContenant), objets = kids.filter(k => !estContenant(k));
   const R = 6, O = 8, reste = Math.max(0, rangements.length - R) + Math.max(0, objets.length - O);
@@ -1092,12 +1163,13 @@ function ouvrirFiche(id) {
               <button data-action="sortir" class="danger">${icone("archive")}Sortir de l'inventaire</button>
             </div></div></div>
         ${cheminLigneHTML(e, true)}
-        ${st.length || a?.garantie || e.quantite != null ? `<div class="fx-etats">${st.map(pastilleHTML).join("")}
+        <div class="fx-etats"><button class="fx-st" data-action="statut-fiche" aria-expanded="${statutFiche}" aria-label="Changer le statut">${st.length ? st.map(pastilleHTML).join("") : `<span class="fx-st-vide">+ statut</span>`}</button>
           ${a?.garantie ? `<button class="fx-garantie${garantieOk(a) ? "" : " fini"}" data-action="achat-voir">${icone("shield")}${garantieOk(a) ? "Garantie" : "Garantie finie"}</button>` : ""}
           ${e.quantite != null ? `<span class="fx-qte${e.quantite === 0 ? " epuise" : ""}"><button data-action="qte-moins" aria-label="Moins">${icone("minus")}</button><b class="${sensQte ? "roule-" + sensQte : ""}">×${e.quantite}</b><button data-action="qte-plus" aria-label="Plus">${icone("plus")}</button></span>` : ""}
-        </div>` : ""}
+        </div>
       </div>
     </div>
+    ${statutFiche ? `<div class="fx-ancre"><div class="fm-panneau fm-bulle">${listeStatutsHTML(e.etat, e.mobile, "s")}</div></div>` : ""}
     ${e.sertA || e.note ? `<div class="fx-sert">${e.sertA ? `<span class="fx-lb">Sert à</span><span class="fx-sert-t">${echapper(e.sertA)}</span>` : ""}
       ${e.note ? `<span class="fx-note">${echapper(e.note)}</span>` : ""}</div>` : ""}
     ${e.tags.length ? `<div class="fx-tags">${tagsHTML(e.tags, true)}</div>` : ""}
@@ -1115,6 +1187,7 @@ function ouvrirFiche(id) {
         ${[...e.historique].reverse().map(h => `<div class="h-ligne"><span>${echapper(h.de || "Tout en haut")}</span><span class="date">${dateCourte(h.le)}</span></div>`).join("")}
       </div>` : ""}</div>` : ""}`, "fiche", id, e.couleur ? "coul-" + e.couleur : "");
   sensQte = "";
+  placerBulle();
 }
 
 // Bloc « Achat » de la fiche : date, prix, garantie (avec badge), facture
@@ -1216,6 +1289,7 @@ function ouvrirFormulaire(e, parent, typeImpose) {
     <input type="file" id="f-fichier-facture" accept="image/*" hidden>
   </form>`, "form", form.id || "", form.couleur ? "coul-" + form.couleur : "");
   majForm(); majFactureForm(); majAchatResume(); ajusterNote();
+  form.depart = signatureForm();   // pour savoir, en quittant, s'il y a eu des changements
   if (neuf) $("f-nom").focus();
 }
 // Redessine ce qui dépend des choix (vignette, type, statut, tags, panneaux) sans toucher aux cases déjà tapées
@@ -1240,9 +1314,19 @@ function majPils() {
 }
 function majPanneaux() {
   const p = form.panneau, haut = ["icone", "type", "photo"].includes(p);
-  $("fm-p1").innerHTML = haut ? `<div class="fm-panneau">${panneauHTML(p)}</div>` : "";
-  $("fm-p2").innerHTML = !haut && p ? `<div class="fm-panneau">${panneauHTML(p)}</div>` : "";
+  // Type, photo, statut, tags : petite bulle par-dessus (ne pousse pas la fiche) ; icône + couleur : déplié dedans
+  const cl = p && p !== "icone" ? "fm-panneau fm-bulle" : "fm-panneau";
+  $("fm-p1").innerHTML = haut ? `<div class="${cl}">${panneauHTML(p)}</div>` : "";
+  $("fm-p2").innerHTML = !haut && p ? `<div class="${cl}">${panneauHTML(p)}</div>` : "";
   if (p === "tags") majGrilleTags();
+  placerBulle();
+}
+// Liste des statuts (Modifier : data-fstatut ; fiche : data-sstatut) : un seul parmi Rangé / À ranger / … ; Mobile = interrupteur en plus
+function listeStatutsHTML(etat, mobile, p) {
+  const m = statutDe("mobile");
+  return `<div class="fm-liste">${[{ id: "", nom: "Rangé", couleur: "" }, ...statutsExclusifs()].map(s => `<button type="button" data-${p}statut="${s.id}" aria-pressed="${etat === s.id}"><i style="background:${s.couleur ? couleurHex(s.couleur) : "var(--trait)"}"></i><span>${echapper(s.nom)}</span>${etat === s.id ? icone("check") : ""}</button>`).join("")}
+    <div class="fm-sep"></div>
+    <button type="button" data-${p}mobile aria-pressed="${mobile}"><i style="background:${couleurHex(m.couleur)}"></i><span>${echapper(m.nom)} <small>en plus</small></span><span class="inter"></span></button></div>`;
 }
 function panneauHTML(p) {
   const coche = on => on ? icone("check") : "";
@@ -1250,10 +1334,7 @@ function panneauHTML(p) {
   if (p === "photo") return `<div class="fm-deux"><button type="button" class="btn" data-action="photo">${icone("camera")}Changer la photo</button><button type="button" class="btn danger" data-action="retirer-photo">${icone("trash")}Retirer</button></div>`;
   if (p === "icone") return `<div class="f-couleurs">${["", ...COULEURS].map(c => `<button type="button" class="pastel${c ? " coul-" + c : " aucune"}" data-couleur="${c}" aria-pressed="${c === form.couleur}" aria-label="${c || "Sans couleur"}"></button>`).join("")}</div>
     ${(form.type === "objet" ? [...ICONES_GROUPES.slice(1), ICONES_GROUPES[0]] : ICONES_GROUPES).map(([g, l], i) => `<div class="h4 f-ic-titre">${g}</div><div class="f-ic-grille">${i === 0 ? `<button type="button" data-ic="" aria-pressed="${!form.ic}" aria-label="Celle du type">${icone(TYPES[form.type].ic)}</button>` : ""}${Object.entries(l).map(([k, n]) => `<button type="button" data-ic="${k}" aria-pressed="${k === form.ic}" aria-label="${n}" title="${n}">${icone("i-" + k)}</button>`).join("")}</div>`).join("")}`;
-  if (p === "statut") return `<div class="fm-liste">
-      ${[{ id: "", nom: "Rangé", couleur: "" }, ...statutsExclusifs()].map(s => `<button type="button" data-fstatut="${s.id}" aria-pressed="${form.etat === s.id}"><i style="background:${s.couleur ? couleurHex(s.couleur) : "var(--trait)"}"></i><span>${echapper(s.nom)}</span>${coche(form.etat === s.id)}</button>`).join("")}
-      <div class="fm-sep"></div>
-      <button type="button" data-fmobile aria-pressed="${form.mobile}"><i style="background:${couleurHex(statutDe("mobile").couleur)}"></i><span>${echapper(statutDe("mobile").nom)} <small>en plus</small></span><span class="inter"></span></button></div>`;
+  if (p === "statut") return listeStatutsHTML(form.etat, form.mobile, "f");
   if (p === "tags") return `<div class="fm-tags"><div class="fm-cherche">${icone("search")}<input id="f-tag-cherche" placeholder="Chercher ou créer un tag…" maxlength="40" value="${echapper(form.cherche)}" enterkeyhint="done" aria-label="Tag"></div>
       <div id="fm-tags-grille" class="fm-grille-tags"></div></div>`;
   return "";
@@ -1311,7 +1392,19 @@ function enregistrerFormulaire(autre) {
   if (autre) {   // saisie à la chaîne : même endroit, même type
     afficherToast(`Ajouté : ${nom}`, null);
     ouvrirFormulaire(null, form.accueil ? "" : form.parent, form.type);
-  } else retour();
+  } else { form.lacher = true; retour(); }
+}
+// Quitter Modifier (toucher à côté, retour, croix) avec des changements : on demande avant de les perdre
+const signatureForm = () => JSON.stringify([$("f-nom").value, $("f-sert").value, $("f-note").value, $("f-qte").value, $("f-date").value, $("f-prix").value,
+  $("f-garantie").value, form.type, form.parent, form.photo.length, form.facture.length, form.etat, form.mobile, form.couleur, form.ic, form.tags]);
+function demanderQuitter() {
+  const d = document.createElement("div");
+  d.className = "confirme";
+  d.innerHTML = `<div class="confirme-boite" role="alertdialog" aria-label="Enregistrer les modifications ?"><b>Enregistrer les modifications ?</b>
+    <div class="confirme-btns"><button class="btn" data-quitter="non">Ne pas enregistrer</button><button class="btn plein" data-quitter="oui">${icone("disquette")}Enregistrer</button></div>
+    <button class="confirme-rester" data-quitter="rester">Continuer à modifier</button></div>`;
+  $("voile").appendChild(d);
+  vibrer("tic");
 }
 
 // Photo réduite (≈ 480 px, < 60 Ko) : juste pour reconnaître l'objet, et léger à synchroniser
@@ -1714,6 +1807,10 @@ document.addEventListener("click", ev => {
   const t = ev.target;
   const el = s => t.closest(s);
   let b;
+  // Bulle « type » des barres d'ajout
+  if ((b = el("[data-type-choisi]"))) { choisirType(b.dataset.typeChoisi); return; }
+  if ((b = el("[data-choix-type]"))) { ouvrirChoixType(b); return; }
+  if (choixType) { fermerChoixType(); if (!el("input, textarea")) return; }
   if ((b = el("[data-aller]"))) { const a = b.dataset.aller; a === "accueil" ? naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : "") : naviguer(a); return; }
   if ((b = el("[data-theme-choix]"))) { changerReglage("theme", b.dataset.themeChoix); window.appliquerTheme(b.dataset.themeChoix); afficherTheme(); return; }
   if ((b = el("[data-ajout-choix]"))) { changerReglage("ajout", b.dataset.ajoutChoix); afficherReglages(); return; }
@@ -1762,11 +1859,23 @@ document.addEventListener("click", ev => {
     if (etiq.menu) { etiq.menu = ""; afficherEtiquettes(); }
   }
 
+  // « Enregistrer les modifications ? »
+  if ((b = el("[data-quitter]"))) {
+    const r = b.dataset.quitter;
+    $("voile").querySelector(".confirme")?.remove();
+    if (r === "oui") enregistrerFormulaire(false);
+    else if (r === "non") { form.lacher = true; retour(); }
+    return;
+  }
+  if (el(".confirme")) { if (!el(".confirme-boite")) $("voile").querySelector(".confirme").remove(); return; }
   // Voile : toucher le fond sombre ferme
   if (t === $("voile")) { retour(); return; }
   if (!$("voile").hidden) {
     const menu = $("voile").querySelector(".menu");
     if (menu && !el(".menu-wrap")) menu.hidden = true;
+    // Bulle ouverte (statut, tags, type, photo) : toucher ailleurs la referme
+    if (form?.panneau && form.panneau !== "icone" && !el(".fm-bulle") && !el("[data-panneau]")) { form.panneau = ""; majForm(); }
+    if (statutFiche && voileType === "fiche" && !el(".fm-bulle") && !el("[data-action='statut-fiche']")) { statutFiche = false; ouvrirFiche(voileId); return; }
     if ((b = el("[data-action]"))) {
       const a = b.dataset.action;
       if (a === "fermer") retour();
@@ -1781,6 +1890,7 @@ document.addEventListener("click", ev => {
         vibrer("tic");
       }
       else if (a === "voir-photo") voirImage(elements.get(voileId).photo);
+      else if (a === "statut-fiche") { statutFiche = !statutFiche; ouvrirFiche(voileId); vibrer("tic"); }
       else if (a === "modifier") remplacer("modifier=" + voileId);
       else if (a === "ajouter-ici") remplacer("ajouter=" + voileId);
       else if (a === "supprimer") supprimer(voileId);
@@ -1813,7 +1923,8 @@ document.addEventListener("click", ev => {
       }
       else if (a === "ouvrir") {
         const e = elements.get(voileId);
-        if (estContenant(e)) ouvrirElement(e, null);
+        if (e.type === "boite" || e.type === "objet") aller("boite=" + e.id);   // même vide : le pop-up permet d'y ajouter
+        else if (estContenant(e)) ouvrirElement(e, null);
         else { aSurligner = e.id; $("recherche").value = ""; remplacer(e.parent ? "dans=" + e.parent : ""); }
       }
       else if (a === "photo") $("f-fichier").click();
@@ -1851,6 +1962,19 @@ document.addEventListener("click", ev => {
       majForm(); vibrer("tic"); return;
     }
     if ((b = el("[data-ftag]"))) { basculerTag(b.dataset.ftag); return; }
+    // Statut changé directement depuis la fiche
+    if ((b = el("[data-sstatut]"))) {
+      const e = elements.get(voileId), etat = b.dataset.sstatut;
+      statutFiche = false; vibrer("tic");
+      ecrire([{ ...e, etat, mobile: etat === "aranger" ? false : e.mobile }]);
+      return;
+    }
+    if (el("[data-smobile]")) {
+      const e = elements.get(voileId);
+      vibrer("tic");
+      ecrire([{ ...e, mobile: !e.mobile, etat: !e.mobile && e.etat === "aranger" ? "" : e.etat }]);
+      return;
+    }
     if ((b = el("[data-ftag-creer]"))) { basculerTag(b.dataset.ftagCreer); form.cherche = ""; $("f-tag-cherche").value = ""; majGrilleTags(); return; }
     if ((b = el("[data-ans]"))) {   // garantie = date d'achat (ou aujourd'hui) + 1 ou 2 ans
       const d = $("f-date").value ? new Date($("f-date").value + "T12:00") : new Date();
@@ -2353,6 +2477,9 @@ const COLONNES = [
   { header: "Garantie", key: "garantie", width: 11 },
   { header: "Prix", key: "prix", width: 9 },
   { header: "Déplacé le", key: "deplace", width: 12 },
+  { header: "Principal", key: "principal", width: 9, centre: true },
+  { header: "Ordre", key: "ordre", width: 7, centre: true },
+  { header: "Anciens endroits", key: "historique", width: 30 },
   { header: "ID", key: "id", width: 12 },
   { header: "Dans (ID)", key: "parent", width: 12 }
 ];
@@ -2372,6 +2499,7 @@ function ligneXL(e) {
   return { nom: e.nom, type: TYPES[e.type].nom, sertA: e.sertA, quantite: e.quantite ?? "", etat: statutDe(e.etat)?.nom || "", mobile: e.mobile ? "Oui" : "", couleur: e.couleur, ic: ICONES_CHOIX[e.ic] || "",
     chemin: cheminTexte(e), tags: e.tags.join(", "), note: e.note, achete: e.achat?.date || "", garantie: e.achat?.garantie || "",
     prix: e.achat?.prix ?? "", deplace: der ? dateCourte(der.le) : "", id: e.id, parent: e.parent, _image: e.photo || undefined,
+    principal: e.principal ? "Oui" : "", ordre: e.ordre ?? "", historique: e.historique.length ? JSON.stringify(e.historique) : "",
     raison: e.archive ? RAISONS[e.archive.raison] : "", sorti: e.archive ? iso(e.archive.le) : "", de: e.archive?.de || "", avec: e.archive?.avec || "" };
 }
 $("btn-export").addEventListener("click", async () => {
@@ -2401,6 +2529,12 @@ $("btn-export").addEventListener("click", async () => {
       { header: "Nom", key: "nom", width: 24 }, { header: "ID", key: "id", width: 12 },
       { header: "Plan", key: "plan", width: 40 }, { header: "Vue de face", key: "vue", width: 40 }
     ], plans.map(e => ({ nom: e.nom, id: e.id, plan: planVide(e.plan) ? "" : JSON.stringify(e.plan), vue: e.vue ? JSON.stringify(e.vue) : "" })), { hauteur: 21 });
+    // Statuts (avec leur ID : les éléments y renvoient) et couleurs des tags
+    ajouterFeuille(wb, "Statuts et tags", [
+      { header: "Sorte", key: "sorte", width: 9 }, { header: "Nom", key: "nom", width: 26 },
+      { header: "Couleur", key: "couleur", width: 12 }, { header: "ID", key: "id", width: 12 }
+    ], [...donnees.statuts.map(s => ({ sorte: "Statut", nom: s.nom, couleur: s.couleur, id: s.id })),
+      ...Object.entries(donnees.tagsCouleurs).sort(([a], [b]) => a.localeCompare(b, "fr")).map(([t, c]) => ({ sorte: "Tag", nom: t, couleur: c, id: "" }))], { hauteur: 21 });
     await telechargerClasseur(wb, NOM_APPLI);
   } catch (err) { afficherToast("Export impossible : " + err.message, null); }
 });
@@ -2423,6 +2557,19 @@ $("fichier-import").addEventListener("change", async ev => {
     });
     const typeDe = t => ORDRE_TYPES.find(k => simplifier(TYPES[k].nom) === simplifier(t) || k === simplifier(t)) || "objet";
     const cleDe = (table, t) => Object.keys(table).find(k => simplifier(table[k]) === simplifier(t) || k === simplifier(t)) || "";
+    // Statuts et couleurs des tags (onglet absent = fichier ancien : on garde ceux de l'appli)
+    const ongletSt = wb.getWorksheet("Statuts et tags");
+    let statutsLus = null; const tagsLus = {};
+    ongletSt?.eachRow((rang, n) => {
+      if (n === 1) return;
+      const [sorte, nom, couleur, id] = [1, 2, 3, 4].map(i => String(rang.getCell(i).text ?? "").trim());
+      if (!nom) return;
+      if (simplifier(sorte) === "tag") tagsLus[nom.replace(/^#+/, "")] = simplifier(couleur);
+      else (statutsLus ||= []).push({ id: id || nouvelId(), nom, couleur: simplifier(couleur) });
+    });
+    const statutsImport = statutsLus ? normaliserDonnees({ statuts: statutsLus }).statuts : donnees.statuts;
+    const tableEtats = Object.fromEntries(statutsImport.filter(s => s.id !== "mobile").map(s => [s.id, s.nom]));
+    const historiqueDe = t => { try { const h = JSON.parse(t); return Array.isArray(h) ? h : null; } catch (e) { return null; } };
     // Lit une feuille (Inventaire ou Archive) : colonnes reconnues par leur titre
     const lus = [];
     const lireOnglet = (ws, archive) => {
@@ -2437,7 +2584,8 @@ $("fichier-import").addEventListener("change", async ev => {
         const sorti = Date.parse(lire(rang, "sorti le"));
         lus.push({ id: lire(rang, "id") || nouvelId(), nom, type: typeDe(lire(rang, "type")), parentId: lire(rang, "dans (id)"),
           chemin: archive ? "" : lire(rang, "emplacement"), tags: lire(rang, "tags").split(",").map(t => t.trim()).filter(Boolean),
-          note: lire(rang, "note"), sertA: lire(rang, "sert a"), photo: images.get(n) || "", quantite: lire(rang, "quantite"), etat: cleDe(Object.fromEntries(statutsExclusifs().map(s => [s.id, s.nom])), lire(rang, "etat")),
+          note: lire(rang, "note"), sertA: lire(rang, "sert a"), photo: images.get(n) || "", quantite: lire(rang, "quantite"), etat: cleDe(tableEtats, lire(rang, "etat")),
+          principal: cols.principal ? /^(oui|x|1|vrai)$/i.test(lire(rang, "principal")) : undefined, ordre: cols.ordre ? lire(rang, "ordre") || null : undefined, historique: historiqueDe(lire(rang, "anciens endroits")),
           mobile: /^(oui|x|1|vrai)$/i.test(lire(rang, "mobile")),
           couleur: simplifier(lire(rang, "couleur")), ic: cleDe(ICONES_CHOIX, lire(rang, "icone")),
           achat: { date: lire(rang, "achete le"), garantie: lire(rang, "garantie"), prix: lire(rang, "prix").replace(",", ".") || null },
@@ -2458,11 +2606,13 @@ $("fichier-import").addEventListener("change", async ev => {
     if (!confirm(`Remplacer tout l'inventaire par les ${lus.length} éléments du fichier ?`)) return;
     const anciens = [...elements.keys()].filter(id => !ids.has(id));
     const avant = new Map(elements);
+    if (ongletSt) { donnees.statuts = statutsImport; donnees.tagsCouleurs = normaliserDonnees({ tagsCouleurs: tagsLus }).tagsCouleurs; sauverDonnees(); }
     effacer(anciens);
-    // Gardés depuis l'appli (pas dans le fichier) : historique, date de création, photo de facture
+    // Gardés depuis l'appli quand le fichier ne les a pas (ancien fichier) ; date de création et photo de facture : toujours
     ecrire(lus.map(l => normaliser(l.id, { ...l, parent: l.parentId, plan: plans.get(l.id), vue: vues.get(l.id),
+      principal: l.principal ?? avant.get(l.id)?.principal, ordre: l.ordre === undefined ? avant.get(l.id)?.ordre : l.ordre,
       achat: { ...l.achat, facture: avant.get(l.id)?.achat?.facture || "" },
-      historique: avant.get(l.id)?.historique || [], cree: avant.get(l.id)?.cree || Date.now() })));
+      historique: l.historique || avant.get(l.id)?.historique || [], cree: avant.get(l.id)?.cree || Date.now() })));
     afficherToast(`${lus.length} éléments importés`, null);
     remplacer("");
   } catch (err) { afficherToast("Import impossible : " + err.message, null); }
