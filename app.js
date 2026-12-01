@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.10.1";
+const VERSION = "v0.11.0";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -335,6 +335,7 @@ function cibleRetour() {
   return null;
 }
 function retour() {
+  if (menuOuvert) { ouvrirMenu(false); return true; }
   if (document.querySelector(".visionneuse")) { document.querySelectorAll(".visionneuse").forEach(v => v.remove()); return true; }
   const conf = $("voile").querySelector(".confirme");
   if (conf) { conf.remove(); return true; }   // retour pendant « Enregistrer ? » = continuer à modifier
@@ -348,7 +349,7 @@ function retour() {
 }
 window.addEventListener("popstate", ev => {
   if (!ev.state?.socle) return;
-  if (cibleRetour() === null && !document.querySelector(".visionneuse")) { history.back(); return; }   // accueil : on quitte
+  if (cibleRetour() === null && !menuOuvert && !document.querySelector(".visionneuse")) { history.back(); return; }   // accueil : on quitte
   history.pushState({ appli: 1 }, "", "#" + hashActuel);
   retour();
 });
@@ -415,6 +416,7 @@ function router() {
     fermerVoile(); montrer(cle);
     if (cle === "reglages") afficherReglages(); else if (cle === "archive") afficherArchive();
     else if (cle === "etiquettes") { etiq.ouvert = etiq.menu = etiq.multi = ""; afficherEtiquettes(); } else afficherTheme();
+    afficherMenu();
     return;
   }
   montrer("accueil");
@@ -702,11 +704,98 @@ function ajouterRapide() {
   afficherToast(`Ajouté : ${nom}`, () => effacer([e.id]));
 }
 
-// En-tête : accueil (logo), « Tout » (← + mode), ou dans un endroit (← nom + chemin, loupe, ⋯)
+// ---------- Menu latéral ----------
+// ☰ ou glisser (réglage « Glisser le menu » : bord / partout / non). Sur PC large : colonne fixe (CSS).
+// Remonter d'un cran = Retour du tel ou le chemin sous le titre ; le menu sert à sauter plus loin.
+let menuOuvert = false;
+const menuFixe = () => matchMedia("(min-width: 1000px)").matches;
+function afficherMenu() {
+  const m = $("menu"), cle = cleDe(hashActuel), modale = MODALES.includes(cle);
+  const cur = !modale && onglet === "maison" ? elements.get(dansId) : null;
+  const it = (aller, ic, nom, on, pad = 0) =>
+    `<button class="it${on ? " on" : ""}" data-menu-aller="${aller}"${pad ? ` style="padding-left:${14 + pad * 16}px"` : ""}>${icone(ic)}<span>${echapper(nom)}</span></button>`;
+  let h = `<div class="m-haut"><img src="icones/icone.svg" alt="">Inventaire</div>
+    ${it("", "home", "Accueil", !modale && !cur && onglet === "maison")}
+    ${it("liste", "liste-chemin", "Liste", !modale && onglet !== "maison")}`;
+  if (cur) {
+    // Le lieu principal = l'accueil (comme la maison du chemin)
+    const ch = [...ancetres(cur), cur];
+    h += `<div class="m-sep"></div><div class="h4 m-h4">Vous êtes ici</div>` +
+      ch.map((a, i) => it(a.principal && !a.parent ? "" : "dans=" + a.id, a.principal && !a.parent ? "home" : icDe(a), a.nom, a === cur, i)).join("");
+  }
+  h += `<div class="m-bas"><div class="m-sep"></div>${it("reglages", "settings", "Réglages", modale)}</div>`;
+  m.innerHTML = h;
+}
+function ouvrirMenu(oui) {
+  if (menuFixe()) oui = false;
+  menuOuvert = oui;
+  const m = $("menu");
+  m.style.transform = ""; $("menu-voile").style.opacity = "";
+  m.classList.toggle("ouvert", oui);
+  $("menu-voile").hidden = !oui;
+  document.documentElement.classList.toggle("menu-ouvert", oui);
+  if (oui) { afficherMenu(); vibrer("tic"); }
+}
+$("menu-voile").addEventListener("click", () => ouvrirMenu(false));
+$("menu").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-menu-aller]");
+  if (!b) return;
+  ev.stopPropagation();
+  const a = b.dataset.menuAller;
+  ouvrirMenu(false);
+  fermerVoile();
+  if (a === "liste") naviguer(reglages.vueTout === "escalier" ? "escalier" : "objets");
+  else naviguer(a);
+  window.scrollTo(0, 0);
+});
+// Glisser : le menu suit le doigt, s'ouvre si on a tiré plus d'un tiers. Pas sur le plan (il se déplace au doigt).
+(() => {
+  let g = null;
+  const BORD = 28;
+  const largeur = () => $("menu").offsetWidth || 300;
+  document.addEventListener("touchstart", ev => {
+    g = null;
+    const mode = reglages.glisserMenu || "bord";
+    if (ev.touches.length !== 1 || menuFixe()) return;
+    const t = ev.touches[0];
+    if (menuOuvert) { g = { x: t.clientX, y: t.clientY, t: Date.now(), fermer: true }; return; }
+    if (mode === "non" || $("ecran-accueil").hidden || MODALES.includes(cleDe(hashActuel)) || !$("voile").hidden || !$("boites").hidden) return;
+    if (mode === "bord" ? t.clientX > BORD
+      : ev.target.closest("#plan, #facade, .plan-hote, .plan-zone, .facade-zone, input, textarea, .t-fil, .puces-pieces, .seg, .filtres")) return;
+    g = { x: t.clientX, y: t.clientY, t: Date.now() };
+  }, { passive: true });
+  document.addEventListener("touchmove", ev => {
+    if (!g) return;
+    const t = ev.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+    if (!g.suit) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      // Geste vertical, trop lent (appui long = glisser un objet) ou dans le mauvais sens : on laisse faire
+      if (Math.abs(dy) > Math.abs(dx) * .8 || Date.now() - g.t > 350 || (g.fermer ? dx > 0 : dx < 0)) { g = null; return; }
+      g.suit = true;
+      const m = $("menu");
+      m.classList.add("tire"); m.classList.add("ouvert");
+      $("menu-voile").hidden = false;
+    }
+    ev.preventDefault();
+    const L = largeur(), pos = g.fermer ? Math.min(0, dx) : Math.min(0, dx - L);
+    $("menu").style.transform = `translateX(${pos}px)`;
+    $("menu-voile").style.opacity = String(1 + pos / L);
+    g.pos = pos;
+  }, { passive: false });
+  document.addEventListener("touchend", () => {
+    if (!g?.suit) { g = null; return; }
+    $("menu").classList.remove("tire");
+    ignorerClic = true; setTimeout(() => { ignorerClic = false; }, 50);
+    ouvrirMenu(g.pos > -largeur() * (g.fermer ? .3 : .67));
+    g = null;
+  });
+})();
+
+// En-tête : accueil (☰ + logo), « Tout » (☰ + mode), ou dans un endroit (☰ nom + chemin, loupe, œil)
 function afficherTete(cur) {
   let h;
   if (onglet !== "maison") {
-    h = `<button class="btn-icone" data-action="remonter" aria-label="Retour">${icone("arrow-left")}</button><b class="t-seul">Tout</b>
+    h = `<button class="btn-icone b-menu" data-action="menu" aria-label="Menu">${icone("menu")}</button><b class="t-seul">Tout</b>
       <div class="seg seg-ic">${[["liste", "liste-chemin", "Liste avec l'emplacement"], ["compacte", "liste-compacte", "Liste compacte"], ["escalier", "escalier", "Escalier"]].map(([k, ic, n]) => `<button data-onglet="${k}" aria-label="${n}" title="${n}" aria-pressed="${k === modeTout()}">${icone(ic)}</button>`).join("")}</div>`;
   } else if (cur) {
     const anc = ancetres(cur), meuble = cur.type === "case" ? elements.get(cur.parent) : null;
@@ -721,17 +810,17 @@ function afficherTete(cur) {
           : `<button class="fil-bout" data-dans="">${icone("home")}Accueil</button>`}</span></div>`;
     // Icône ou photo du contenant devant le titre : la toucher (ou le titre) ouvre sa fiche
     const tv = meuble || cur;
-    h = `<button class="btn-icone" data-action="remonter" aria-label="Remonter">${icone("arrow-left")}</button>
+    h = `<button class="btn-icone b-menu" data-action="menu" aria-label="Menu">${icone("menu")}</button>
       <button class="t-vign" data-fiche="${tv.id}" aria-label="Fiche de ${echapper(tv.nom)}">${vignette(tv)}</button>${titre}
       <button class="btn-icone" data-action="chercher-ici" aria-label="Chercher ici" aria-pressed="${rechercheIci}">${icone("search")}</button>
       <button class="btn-icone" data-fiche="${cur.id}" aria-label="Voir la fiche">${icone("eye")}</button>`;
   } else {
-    h = `<h1 class="logo"><img src="icones/icone.svg" alt="">Inventaire</h1>
-      <button class="btn-icone" id="btn-vues" aria-label="Tout voir">${icone("liste-chemin")}</button>
-      <button class="btn-icone" data-aller="reglages" aria-label="Réglages">${icone("settings")}</button>`;
+    h = `<button class="btn-icone b-menu" data-action="menu" aria-label="Menu">${icone("menu")}</button>
+      <h1 class="logo"><img src="icones/icone.svg" alt="">Inventaire</h1>`;
   }
   $("tete").innerHTML = h;
   $("tete").className = "tete" + (cur && onglet === "maison" ? " dans" : "");
+  afficherMenu();
   const fil = $("tete").querySelector(".t-fil");
   if (fil) fil.scrollLeft = fil.scrollWidth;
 }
@@ -1474,6 +1563,7 @@ function afficherReglages() {
   document.querySelectorAll("[data-anim-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.animChoix === reglages.animations));
   document.querySelectorAll("[data-cols-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.colsChoix === (reglages.colonnes || "2")));
   document.querySelectorAll("[data-ajout-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.ajoutChoix === (reglages.ajout === "menu" ? "menu" : "facile")));
+  document.querySelectorAll("[data-glisser-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.glisserChoix === (reglages.glisserMenu || "bord")));
   document.querySelectorAll("[data-vib-choix]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.vibChoix === "oui") === String(reglages.vibrations !== false)));
   $("btn-deconnexion").hidden = MODE_DEMO;
   // Lieu principal : son plan est sur l'accueil (synchronisé, c'est une donnée du lieu)
@@ -1814,6 +1904,7 @@ document.addEventListener("click", ev => {
   if ((b = el("[data-aller]"))) { const a = b.dataset.aller; a === "accueil" ? naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : "") : naviguer(a); return; }
   if ((b = el("[data-theme-choix]"))) { changerReglage("theme", b.dataset.themeChoix); window.appliquerTheme(b.dataset.themeChoix); afficherTheme(); return; }
   if ((b = el("[data-ajout-choix]"))) { changerReglage("ajout", b.dataset.ajoutChoix); afficherReglages(); return; }
+  if ((b = el("[data-glisser-choix]"))) { changerReglage("glisserMenu", b.dataset.glisserChoix); afficherReglages(); return; }
   if ((b = el("[data-vib-choix]"))) { changerReglage("vibrations", b.dataset.vibChoix === "oui"); afficherReglages(); vibrer("succes"); return; }
   if ((b = el("[data-cols-choix]"))) { changerReglage("colonnes", b.dataset.colsChoix); document.documentElement.dataset.cols = b.dataset.colsChoix; afficherReglages(); return; }
   if ((b = el("[data-anim-choix]"))) { changerReglage("animations", b.dataset.animChoix); document.documentElement.dataset.anim = b.dataset.animChoix; afficherReglages(); return; }
@@ -2002,7 +2093,6 @@ document.addEventListener("click", ev => {
 
   // Accueil
   // Section « Tout » (icône liste en haut) : Objets ou Escalier, le dernier mode choisi est retenu
-  if (t.closest("#btn-vues")) { naviguer(reglages.vueTout === "escalier" ? "escalier" : "objets"); window.scrollTo(0, 0); return; }
   if ((b = el("[data-onglet]"))) {
     const k = b.dataset.onglet;
     changerReglage("vueTout", k);   // liste (avec l'emplacement) / compacte / escalier : retenu sur cet appareil
@@ -2018,7 +2108,7 @@ document.addEventListener("click", ev => {
     return;
   }
   if ((b = el("[data-ajout-type]"))) { typeAjout = b.dataset.ajoutType; aller("ajouter="); return; }
-  if (el("[data-action='remonter']")) { retour(); return; }   // flèche ← : remonter d'un cran
+  if (el("[data-action='menu']")) { ouvrirMenu(!menuOuvert); return; }
   if (el("[data-action='nord']")) {   // boussole : le plan revient doucement au nord
     const svg = $("plan").querySelector(".plan-vue"), lieu = $("plan").dataset.lieu, r0 = Number(svg?.dataset.rot) || 0;
     noterRotation(lieu, 0);

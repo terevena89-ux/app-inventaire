@@ -99,6 +99,9 @@
       <div class="reg"><span>Ajouter</span>
         <div class="seg"><button data-ajout-choix="facile">Barre en bas</button><button data-ajout-choix="menu">Menu ⋯</button></div>
       </div>
+      <div class="reg"><span>Glisser le menu</span>
+        <div class="seg"><button data-glisser-choix="bord">Bord</button><button data-glisser-choix="partout">Partout</button><button data-glisser-choix="non">Non</button></div>
+      </div>
     </div>
     <div class="sect">Plus</div>
     <div class="groupe">
@@ -148,6 +151,10 @@
     <div id="liste-archive"></div>
   </div>
 </section>
+
+<!-- Menu latéral (☰ ou glisser) ; sur PC large, toujours ouvert à gauche -->
+<div id="menu-voile" class="menu-voile" hidden></div>
+<nav id="menu" class="menu-lat" aria-label="Menu"></nav>
 
 <!-- Pop-up des boîtes (empilés pour une boîte dans la boîte) : remplis par app.js -->
 <div id="boites" class="pb-couche" hidden><div class="pb-fond"></div></div>

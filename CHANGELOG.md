@@ -1,6 +1,13 @@
 # Inventaire — journal des nouveautés
 
 
+## 0.11.0 — 2026-12-01
+- **Menu latéral** : bouton ☰ en haut (à la place de ←) ou glisser depuis le bord gauche. Accueil, Liste, « Vous êtes ici » (chaque niveau au-dessus, touchable), Réglages.
+- Réglages › Apparence › Glisser le menu : Bord / Partout / Non.
+- Accueil : les icônes Tout et Réglages passent dans le menu.
+- PC (grand écran) : menu toujours ouvert à gauche.
+- Remonter d'un cran : bouton Retour du tel ou chemin sous le titre.
+
 ## 0.10.1 — 2026-12-01
 - Excel : nouvel onglet « Statuts et tags » (statuts perso, couleurs des tags) + lieu principal, ordre et anciens endroits ; tout revient à la réimportation.
 - Fiche : toucher le statut permet de le changer (petite bulle).
