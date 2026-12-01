@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.9.5";
+const VERSION = "v0.9.6";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -539,20 +539,18 @@ const qteHTML = e => e.quantite != null ? `<span class="qte">×${e.quantite}</sp
 // niv : « Tout montrer », ligne décalée selon la profondeur.
 function ligneHTML(e, avecChemin, niv) {
   const cont = estContenant(e);
-  const sous = avecChemin ? (cheminTexte(e) || (e.mobile ? "" : "Tout en haut")) : niv != null ? "" : (e.sertA || e.note.split("\n")[0]);
+  const sous = avecChemin ? (cheminTexte(e) || (e.mobile ? "" : "Tout en haut")) : niv != null ? e.sertA : (e.sertA || e.note.split("\n")[0]);
   return `<div class="ligne${cont ? " contenant" : ""}${e.quantite === 0 ? " epuise" : ""}${niv ? " arbre" : ""}" data-id="${e.id}"${niv ? ` style="--niv:${niv}"` : ""}>${vignette(e)}
     <div class="l-txt"><span class="l-nom"><span class="l-n">${echapper(e.nom)}</span>${qteHTML(e)}${pastillesHTML(e)}</span>${sous ? `<span class="l-sous${avecChemin ? " chemin" : ""}">${avecChemin ? icone("map-pin") : ""}${echapper(sous)}</span>` : ""}</div>
     ${cont && !avecChemin ? icone("chevron-right") : ""}</div>`;
 }
-// Tuile d'un contenant : nom, « sert à », nombre d'objets dedans (v0.9.5, style A1).
+// Tuile d’un contenant : nom + « sert à » (v0.9.6 : plus de compte d’objets).
 // data-k = clé commune tuile / carte ouverte / ligne, pour que l'animation fasse glisser l'une vers l'autre.
-const nbObjets = id => enfants(id).reduce((n, x) => n + (estContenant(x) ? nbObjets(x.id) : 1), 0);
-const nbHTML = e => { const n = nbObjets(e.id); return n ? `<span class="t-nb">${n} objet${n > 1 ? "s" : ""}</span>` : enfants(e.id).length ? "" : `<span class="t-nb">Vide</span>`; };
 function tuileHTML(e) {
   return `<div class="tuile${e.couleur ? " coul-" + e.couleur : ""}" data-id="${e.id}" data-k="${e.id}">
     <div class="t-haut">${vignette(e)}<b class="t-nom">${echapper(e.nom)}${qteHTML(e)}</b></div>
     ${e.etat || e.mobile ? `<span class="t-pastilles">${pastillesHTML(e)}</span>` : ""}
-    ${e.sertA ? `<span class="t-sert">${echapper(e.sertA)}</span>` : ""}${nbHTML(e)}
+    ${e.sertA ? `<span class="t-sert">${echapper(e.sertA)}</span>` : ""}
   </div>`;
 }
 // « Tout montrer » : le contenant devient une carte pleine largeur avec tout son contenu, décalé par niveau.
@@ -562,7 +560,7 @@ function boiteHTML(e) {
     ligneHTML(x, false, 0).replace('class="ligne', `data-k="${x.id}" style="--n:${n}" class="ligne b-ligne${p.couleur ? " coul-" + p.couleur : ""}`),
     ...dedans(x, n + 1)]);
   return `<div class="boite${e.couleur ? " coul-" + e.couleur : ""}" data-k="${e.id}">
-    <div class="b-tete" data-id="${e.id}">${vignette(e)}<span class="b-nom"><b>${echapper(e.nom)}${qteHTML(e)}</b>${e.sertA ? `<span>${echapper(e.sertA)}</span>` : ""}</span>${nbHTML(e)}</div>
+    <div class="b-tete" data-id="${e.id}">${vignette(e)}<span class="b-nom"><b>${echapper(e.nom)}${qteHTML(e)}</b>${e.sertA ? `<span>${echapper(e.sertA)}</span>` : ""}</span></div>
     ${dedans(e, 1).join("")}</div>`;
 }
 // Puces-filtres sous la recherche (seulement s'il y a quelque chose à montrer)
@@ -1230,7 +1228,7 @@ function afficherReglages() {
   $("version").textContent = VERSION;
   $("theme-actuel").textContent = NOMS_THEME[reglages.theme] || "Auto";
   document.querySelectorAll("[data-anim-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.animChoix === reglages.animations));
-  document.querySelectorAll("[data-cols-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.colsChoix === (reglages.colonnes || "1")));
+  document.querySelectorAll("[data-cols-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.colsChoix === (reglages.colonnes || "2")));
   document.querySelectorAll("[data-ajout-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.ajoutChoix === (reglages.ajout === "menu" ? "menu" : "facile")));
   document.querySelectorAll("[data-vib-choix]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.vibChoix === "oui") === String(reglages.vibrations !== false)));
   $("btn-deconnexion").hidden = MODE_DEMO;

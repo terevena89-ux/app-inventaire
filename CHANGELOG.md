@@ -1,5 +1,11 @@
 # Inventaire — journal des nouveautés
 
+
+## 0.9.6 — 2026-12-01
+- Le titre en haut est sur fond uni avec un trait fin dessous ; seul lui reste collé, le plan défile avec la liste et a un fond plus clair.
+- Titres de section (« Meubles », « Objets »…) plus gros et plus foncés.
+- **2 colonnes** par défaut (1 au choix dans Réglages).
+- Plus de compte d’objets sur les tuiles et les cartes ; dans « Tout montrer », chaque rangement intérieur affiche son « sert à ».
 ## 0.9.5 — 2026-11-30
 Nouveau style des listes (A1).
 - Tuiles : barre de couleur gardée, nombre d’objets dedans affiché à droite. **1 colonne** par défaut ; Réglages › Apparence › Colonnes : 1 ou 2.
