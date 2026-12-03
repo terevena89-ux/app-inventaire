@@ -348,7 +348,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .v-ligne input { width: 22px; height: 22px; accent-color: var(--accent-fond); flex: none; }
 
 /* ---------- Réglages (petites fenêtres au centre) ---------- */
-.modale { position: fixed; inset: 0; z-index: 10; max-width: none; min-height: 0; display: flex; align-items: center; justify-content: center;
+.modale { position: fixed; inset: 0; z-index: 17; max-width: none; min-height: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(20,14,6,.36); padding: 12px; }
 .fenetre-c { width: 100%; max-width: 420px; max-height: 92vh; overflow-y: auto; background: var(--carte); border-radius: 18px;
   padding: 10px 14px 14px; box-shadow: var(--ombre); }
@@ -770,7 +770,7 @@ button.reg:active { background: var(--appui); }
 .fx-reste { margin-top: 6px; padding: 4px 0; color: var(--accent); font-size: 13.5px; font-weight: 600; }
 
 /* ---------- Modifier / Ajouter v0.10 : même allure que la fiche ---------- */
-.fm-tete { position: sticky; top: -14px; z-index: 3; }   /* Enregistrer toujours à portée, même après défilement */
+.fm-tete { position: sticky; top: -14px; z-index: 5; }   /* Enregistrer toujours à portée, même après défilement */
 .fm-sert input, .fm textarea, .fm-achat input, #f-tag-cherche, #f-qte { scroll-margin: 125px 0 12px; }   /* pas cachés sous l'en-tête collé */
 .fm-vign { position: relative; flex: none; }
 .fm-vign .fx-vign { cursor: pointer; }
@@ -908,6 +908,7 @@ button.reg:active { background: var(--appui); }
 
 /* v0.10.1 : listes Statut / Tags / Type / Photo en bulle par-dessus (ne poussent pas la fiche) */
 #fm-p1, #fm-p2, .fx-ancre { position: relative; z-index: 4; }
+#fm-p1:has(.fm-bulle), #fm-p2:has(.fm-bulle) { z-index: 6; }   /* une bulle passe au-dessus de l'en-tête collé ; la grille d'icônes, elle, passe dessous */
 .fm-bulle { position: absolute; left: 0; right: 0; top: 4px; margin: 0; max-height: 290px; overflow-y: auto; overscroll-behavior: contain;
   background: var(--carte); border: 1px solid var(--trait); box-shadow: var(--ombre); }
 .fm-bulle .fm-liste button[aria-pressed="true"] { background: var(--fond); box-shadow: none; }
@@ -953,3 +954,15 @@ button.reg:active { background: var(--appui); }
   .fab { right: max(14px, calc((100% - 260px) / 2 - 306px)); }
   .toast { left: calc(50% + 130px); }
 }
+
+/* v0.11.1 : recherche d'icône (Modifier) et Réglages › Icônes */
+.fm-ic-cherche { margin: 8px 2px 2px; }
+.icr-groupe { border-bottom: 1px solid var(--trait); }
+.icr-groupe:last-child { border-bottom: 0; }
+.icr-tete { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 2px; text-align: left; font-weight: 600; }
+.icr-tete > span:first-child { flex: 1; min-width: 0; }
+.icr-tete .nb { font-size: 12.5px; color: var(--discret); font-variant-numeric: tabular-nums; }
+.icr-tete .inter { flex: none; }
+.icr-grille { padding-bottom: 10px; }
+.icr-grille button[aria-pressed="false"] { opacity: .3; box-shadow: inset 0 0 0 1px var(--trait); }
+.icr-grille button[aria-pressed="true"] { background: none; color: var(--texte); box-shadow: none; }

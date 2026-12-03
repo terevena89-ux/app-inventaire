@@ -1,6 +1,12 @@
 # Inventaire — journal des nouveautés
 
 
+## 0.11.1 — 2026-12-03
+- **254 icônes au choix** (au lieu de 72), en 12 groupes : contenants, meubles et pièces, vêtements, cuisine, maison et ménage, bricolage et jardin, électronique, papiers et bureau, sport et voyage, loisirs et fêtes, santé, enfants et animaux.
+- Case « Chercher une icône… » dans le choix de l’icône (trouve aussi les icônes mises de côté).
+- **Réglages › Icônes** : mettre de côté des groupes entiers (interrupteur) ou une icône (la toucher). Synchronisé et gardé dans l’Excel (onglet « Statuts et tags »).
+- Corrigé : la grille d’icônes passait par-dessus l’en-tête (Enregistrer caché) ; le bouton Ajouter passait par-dessus les Réglages.
+
 ## 0.11.0 — 2026-12-01
 - **Menu latéral** : bouton ☰ en haut (à la place de ←) ou glisser depuis le bord gauche. Accueil, Liste, « Vous êtes ici » (chaque niveau au-dessus, touchable), Réglages.
 - Réglages › Apparence › Glisser le menu : Bord / Partout / Non.

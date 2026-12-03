@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.11.0";
+const VERSION = "v0.11.1";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -109,7 +109,11 @@ function normaliserDonnees(d = {}) {
   STATUTS_DEFAUT.forEach(s => { if (!vus.has(s.id)) statuts.push({ ...s }); });
   const tagsCouleurs = {};
   Object.entries(d.tagsCouleurs && typeof d.tagsCouleurs === "object" ? d.tagsCouleurs : {}).forEach(([t, c]) => { if (PALETTE[c]) tagsCouleurs[t] = c; });
-  return { idees: String(d.idees || ""), statuts, tagsCouleurs };
+  // Icônes mises de côté (Réglages › Icônes) : groupes entiers ou une par une ; seulement des noms connus
+  const ic = d.iconesCachees && typeof d.iconesCachees === "object" ? d.iconesCachees : {};
+  const iconesCachees = { groupes: (Array.isArray(ic.groupes) ? ic.groupes : []).filter(g => typeof g === "string"),
+    icones: (Array.isArray(ic.icones) ? ic.icones : []).filter(k => typeof k === "string") };
+  return { idees: String(d.idees || ""), statuts, tagsCouleurs, iconesCachees };
 }
 const statutDe = id => id ? donnees.statuts.find(s => s.id === id) || null : null;
 const statutsExclusifs = () => donnees.statuts.filter(s => s.id !== "mobile");
@@ -117,13 +121,20 @@ const couleurHex = c => PALETTE[c] || "";
 const couleurTag = t => couleurHex(donnees.tagsCouleurs[t]) || "var(--accent)";
 donnees = normaliserDonnees(donnees);
 const COULEURS = ["blanc", "beige", "jaune", "orange", "corail", "rouge", "rose", "violet", "bleu", "marine", "turquoise", "vert", "sapin", "marron", "gris", "noir"];
-// Icônes au choix (v0.9.2, Tabler « i-… » dans icones.svg) : contenants puis objets par thème
+// Icônes au choix (Tabler « i-… » dans icones.svg), par thème. Les clés sont gardées dans les éléments : n'en renommer aucune.
 const ICONES_GROUPES = [
-  ["Contenants", { box: "Boîte", package: "Carton", archive: "Caisse", "shopping-bag": "Sac", "paper-bag": "Sachet", backpack: "Sac à dos", briefcase: "Pochette", luggage: "Valise", basket: "Panier", bucket: "Bac", salt: "Bocal", flask: "Flacon", inbox: "Tiroir" }],
-  ["Vêtements", { shirt: "T-shirt", "shirt-sport": "Maillot", jacket: "Veste", sock: "Chaussette", shoe: "Chaussure", hanger: "Cintre", tie: "Cravate", eyeglass: "Lunettes", sunglasses: "Soleil", "device-watch": "Montre", diamond: "Bijou", umbrella: "Parapluie" }],
-  ["Bricolage", { hammer: "Marteau", tool: "Clé", tools: "Outils", "ruler-measure": "Mètre", bulb: "Ampoule", paint: "Peinture", ladder: "Échelle", scissors: "Ciseaux", "needle-thread": "Couture", lock: "Cadenas" }],
-  ["Maison", { cup: "Tasse", "tools-kitchen-2": "Couverts", soup: "Cuisine", bowl: "Bol", bottle: "Bouteille", candle: "Bougie", plant: "Plante", pill: "Médicament", "first-aid-kit": "Pharmacie", bath: "Bain", spray: "Spray", lamp: "Lampe", "wash-machine": "Linge" }],
-  ["Électronique et loisirs", { plug: "Chargeur", battery: "Pile", "device-mobile": "Téléphone", headphones: "Casque", "device-laptop": "Ordinateur", camera: "Photo", "device-gamepad-2": "Jeu vidéo", key: "Clés", "file-text": "Papiers", mail: "Courrier", book: "Livre", pencil: "Crayon", puzzle: "Jeu", "ball-football": "Ballon", "ball-basketball": "Basket", bike: "Vélo", tent: "Camping", plane: "Voyage", music: "Musique", gift: "Cadeau", wallet: "Portefeuille", paw: "Animal", dog: "Chien" }]
+  ["Contenants", { "box": "Boîte", "package": "Carton", "archive": "Caisse", "shopping-bag": "Sac", "paper-bag": "Sachet", "backpack": "Sac à dos", "briefcase": "Pochette", "luggage": "Valise", "basket": "Panier", "bucket": "Bac", "salt": "Bocal", "flask": "Flacon", "inbox": "Tiroir" }],
+  ["Meubles et pièces", { "armchair": "Fauteuil", "armchair-2": "Chaise", "sofa": "Canapé", "bed": "Lit", "bed-flat": "Matelas", "desk": "Bureau", "table": "Table", "door": "Porte", "window": "Fenêtre", "stairs": "Escalier", "home": "Maison", "building": "Immeuble", "building-warehouse": "Garage", "fridge": "Frigo", "microwave": "Micro-ondes", "toilet-paper": "Toilettes", "lamp-2": "Lampe de bureau", "air-conditioning": "Clim", "fence": "Clôture", "mailbox": "Boîte aux lettres", "layout-grid": "Étagère", "columns": "Placard" }],
+  ["Vêtements et accessoires", { "shirt": "T-shirt", "shirt-sport": "Maillot", "jacket": "Veste", "sock": "Chaussette", "shoe": "Chaussure", "hanger": "Cintre", "tie": "Cravate", "sunglasses": "Lunettes de soleil", "device-watch": "Montre", "diamond": "Bijou", "umbrella": "Parapluie", "hanger-2": "Penderie", "shirt-off": "Linge", "eyeglass-2": "Lunettes 2" }],
+  ["Cuisine et nourriture", { "cup": "Tasse", "tools-kitchen-2": "Couverts", "soup": "Cuisine", "bowl": "Bol", "bottle": "Bouteille", "chef-hat": "Toque", "tools-kitchen": "Ustensiles", "tools-kitchen-3": "Couverts 2", "grill": "Barbecue", "mug": "Mug", "coffee": "Café", "teapot": "Théière", "glass": "Verre", "glass-full": "Verre plein", "glass-cocktail": "Cocktail", "beer": "Bière", "milk": "Lait", "bread": "Pain", "baguette": "Baguette", "cheese": "Fromage", "egg": "Œuf", "meat": "Viande", "fish": "Poisson", "apple": "Pomme", "carrot": "Carotte", "lemon": "Citron", "pepper": "Piment", "pizza": "Pizza", "cake": "Gâteau", "cookie": "Biscuit", "candy": "Bonbon", "ice-cream": "Glace", "bowl-chopsticks": "Riz", "baby-bottle": "Biberon" }],
+  ["Maison et ménage", { "wash-machine": "Linge", "ironing-1": "Fer à repasser", "lamp": "Lampe", "candle": "Bougie", "bath": "Bain", "spray": "Spray", "bucket-droplet": "Seau", "wash": "Lessive", "wash-dry": "Séchage", "vacuum-cleaner": "Aspirateur", "trash": "Poubelle", "recycle": "Recyclage", "droplet": "Eau", "flame": "Flamme", "bulb": "Ampoule", "alarm": "Réveil", "clock": "Horloge", "bell": "Sonnette", "lock": "Cadenas", "frame": "Cadre", "photo": "Photos", "flower": "Fleur", "plant-2": "Plante 2", "cactus": "Cactus", "feather": "Plume" }],
+  ["Bricolage et jardin", { "hammer": "Marteau", "tool": "Clé", "tools": "Outils", "ruler": "Règle", "ruler-measure": "Mètre", "ladder": "Échelle", "paint": "Peinture", "brush": "Pinceau", "shovel": "Pelle", "axe": "Hache", "plant": "Plante", "tree": "Arbre", "leaf": "Feuille", "magnet": "Aimant", "paperclip": "Trombone", "scissors": "Ciseaux", "needle-thread": "Couture", "wall": "Mur" }],
+  ["Électronique", { "plug": "Chargeur", "battery": "Pile", "plug-connected": "Prise", "battery-charging": "Batterie", "usb": "Câble USB", "device-mobile": "Téléphone", "device-tablet": "Tablette", "device-laptop": "Ordinateur", "device-desktop": "PC fixe", "device-tv": "Télé", "device-speaker": "Enceinte", "device-gamepad-2": "Jeu vidéo", "device-remote": "Télécommande", "device-sd-card": "Carte SD", "device-floppy": "Disquette", "disc": "Disque", "headphones": "Casque", "microphone": "Micro", "camera": "Photo", "video": "Caméra", "printer": "Imprimante", "keyboard": "Clavier", "mouse": "Souris", "router": "Box internet", "radio": "Radio", "antenna": "Antenne" }],
+  ["Papiers et bureau", { "key": "Clés", "file-text": "Papiers", "folder": "Dossier", "folders": "Classeur", "file-invoice": "Facture", "receipt": "Ticket de caisse", "file-certificate": "Diplôme", "certificate": "Certificat", "id": "Carte d'identité", "license": "Permis", "mail": "Courrier", "notebook": "Cahier", "notes": "Notes", "clipboard": "Bloc-notes", "calendar": "Agenda", "address-book": "Carnet d'adresses", "book": "Livre", "books": "Livres", "pencil": "Crayon", "ballpen": "Stylo", "eraser": "Gomme", "wallet": "Portefeuille", "credit-card": "Carte bancaire", "cash": "Billets", "coin": "Pièces", "pig-money": "Tirelire" }],
+  ["Sport, plein air et voyage", { "bike": "Vélo", "run": "Course", "walk": "Marche", "trekking": "Rando", "mountain": "Montagne", "tent": "Camping", "campfire": "Feu de camp", "swimming": "Natation", "ski-jumping": "Ski", "skateboard": "Skate", "barbell": "Musculation", "yoga": "Yoga", "stretching": "Étirements", "ball-football": "Ballon", "ball-basketball": "Basket", "ball-tennis": "Tennis", "ball-volleyball": "Volley", "ball-bowling": "Bowling", "golf": "Golf", "fish-hook": "Pêche", "sailboat": "Bateau", "beach": "Plage", "snowflake": "Neige", "sun": "Soleil", "compass": "Boussole", "map": "Carte", "plane": "Voyage", "car": "Voiture", "train": "Train", "scooter": "Trottinette", "helmet": "Casque vélo", "trophy": "Trophée", "medal": "Médaille" }],
+  ["Loisirs et fêtes", { "music": "Musique", "guitar-pick": "Guitare", "piano": "Piano", "vinyl": "Vinyle", "palette": "Peinture", "puzzle": "Jeu", "chess": "Échecs", "cards": "Cartes", "dice": "Dés", "movie": "Film", "ticket": "Billet", "gift": "Cadeau", "balloon": "Ballon de fête", "confetti": "Confettis", "christmas-tree": "Sapin", "star": "Étoile", "heart": "Cœur" }],
+  ["Santé et soins", { "pill": "Médicament", "first-aid-kit": "Pharmacie", "eyeglass": "Lunettes", "medicine-syrup": "Sirop", "vaccine": "Seringue", "bandage": "Pansement", "stethoscope": "Stéthoscope", "temperature": "Thermomètre", "dental": "Dents", "wheelchair": "Fauteuil roulant", "massage": "Massage", "heartbeat": "Santé", "droplet-half": "Crème", "mood-smile": "Visage" }],
+  ["Enfants et animaux", { "baby-carriage": "Poussette", "horse-toy": "Jouet", "lego": "Lego", "mood-kid": "Enfant", "school": "École", "paw": "Animal", "dog": "Chien", "cat": "Chat", "fish-bone": "Arêtes", "bone": "Os", "butterfly": "Papillon", "horse": "Cheval" }]
 ];
 const ICONES_CHOIX = Object.assign({}, ...ICONES_GROUPES.map(([, g]) => g));
 const icDe = e => e.ic ? "i-" + e.ic : TYPES[e.type].ic;
@@ -310,7 +321,7 @@ function descendants(id) {
 let dansId = "";
 let hashActuel = "";   // adresse de l'écran affiché (sans le #)
 let hashSous = "";     // écran de base sous une fenêtre (fiche, réglages…) : on y revient en la fermant
-const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "boite", "plan", "vue", "reglages", "theme", "archive", "etiquettes"];
+const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "boite", "plan", "vue", "reglages", "theme", "archive", "etiquettes", "icones"];
 const cleDe = h => String(h).split("=")[0];
 function naviguer(adresse) {
   if (history.state?.socle) history.pushState({ appli: 1 }, "", "#" + adresse);   // ré-armer le retour
@@ -321,10 +332,10 @@ const aller = naviguer, remplacer = naviguer;
 // Que fait « retour » maintenant ? (null = rien, on peut quitter l'appli)
 function cibleRetour() {
   const cle = cleDe(hashActuel);
-  if (cle === "theme" || cle === "archive" || cle === "etiquettes") return "reglages";
+  if (cle === "theme" || cle === "archive" || cle === "etiquettes" || cle === "icones") return "reglages";
   // Pop-up des boîtes : une fiche ouverte par-dessus revient à la boîte ; une sous-boîte revient à la boîte d'avant
   if (cle === "boite" && pileBoites.length > 1) return "boite=" + pileBoites.at(-2).id;
-  if (cle !== "boite" && !["plan", "vue", "reglages", "theme", "archive", "etiquettes"].includes(cle) && COUCHES.includes(cle) && pileBoites.length) return "boite=" + pileBoites.at(-1).id;
+  if (cle !== "boite" && !["plan", "vue", "reglages", "theme", "archive", "etiquettes", "icones"].includes(cle) && COUCHES.includes(cle) && pileBoites.length) return "boite=" + pileBoites.at(-1).id;
   if (COUCHES.includes(cle)) return COUCHES.includes(cleDe(hashSous)) ? "" : hashSous;
   if ($("recherche").value.trim() || filtre || rechercheIci) return "effacer";
   if (onglet !== "maison") return dansId ? "dans=" + dansId : "";
@@ -356,7 +367,7 @@ window.addEventListener("popstate", ev => {
 history.replaceState({ socle: 1 }, "", location.href);
 history.pushState({ appli: 1 }, "", location.href);
 
-const MODALES = ["reglages", "theme", "archive", "etiquettes"];
+const MODALES = ["reglages", "theme", "archive", "etiquettes", "icones"];
 function montrer(nom) {
   document.querySelectorAll(".ecran").forEach(e => {
     const n = e.id.slice(6);
@@ -415,7 +426,8 @@ function router() {
   if (MODALES.includes(cle)) {
     fermerVoile(); montrer(cle);
     if (cle === "reglages") afficherReglages(); else if (cle === "archive") afficherArchive();
-    else if (cle === "etiquettes") { etiq.ouvert = etiq.menu = etiq.multi = ""; afficherEtiquettes(); } else afficherTheme();
+    else if (cle === "etiquettes") { etiq.ouvert = etiq.menu = etiq.multi = ""; afficherEtiquettes(); }
+    else if (cle === "icones") afficherIconesReglage(); else afficherTheme();
     afficherMenu();
     return;
   }
@@ -455,7 +467,7 @@ function router() {
   else if (cle !== "plan" && cle !== "vue") fermerVoile();
   // Boîtes en pop-up : gardées sous une fiche ouverte depuis elles ; fermées en changeant d'écran
   if (cle === "boite") afficherPileBoites(val);
-  else if (!COUCHES.includes(cle) || ["plan", "vue", "reglages", "theme", "archive", "etiquettes"].includes(cle)) fermerBoites(false);
+  else if (!COUCHES.includes(cle) || ["plan", "vue", "reglages", "theme", "archive", "etiquettes", "icones"].includes(cle)) fermerBoites(false);
 }
 // ---------- Relier (plan et vue de face) ----------
 // Un élément n'est relié qu'à un seul dessin dans tout l'inventaire (pièce / meuble d'un plan, case / forme
@@ -585,6 +597,7 @@ window.addEventListener("hashchange", router);
 function rafraichir() {
   indexer();
   if (!$("ecran-etiquettes").hidden && !["etiq-nom", "multi-cherche"].includes(document.activeElement?.id)) afficherEtiquettes();
+  if (!$("ecran-icones").hidden) afficherIconesReglage();
   if ($("ecran-accueil").hidden) return;
   afficherAccueil();
   if (voileType === "fiche") { if (elements.has(voileId)) ouvrirFiche(voileId); else retour(); }
@@ -1382,7 +1395,7 @@ function ouvrirFormulaire(e, parent, typeImpose) {
   if (neuf) $("f-nom").focus();
 }
 // Redessine ce qui dépend des choix (vignette, type, statut, tags, panneaux) sans toucher aux cases déjà tapées
-function majForm() {
+function majForm(garderPanneau) {   // garderPanneau : choix d'icône ou de couleur, la grille ouverte ne bouge pas
   const f = $("voile").querySelector(".feuille");
   f.className = f.className.replace(/\s*coul-\S+/g, "") + (form.couleur ? " coul-" + form.couleur : "");
   const ic = form.ic ? "i-" + form.ic : TYPES[form.type].ic;
@@ -1394,7 +1407,7 @@ function majForm() {
   $("voile").querySelectorAll("[data-panneau]").forEach(b => b.setAttribute("aria-expanded", b.dataset.panneau === form.panneau));
   $("fm-sert-bloc").hidden = !sertVisible(form.type, elements.get(form.id));
   ajusterNote();
-  majPanneaux();
+  if (!garderPanneau) majPanneaux();
 }
 function majPils() {
   const s = statutDe(form.etat), m = form.mobile ? statutDe("mobile") : null;
@@ -1417,12 +1430,27 @@ function listeStatutsHTML(etat, mobile, p) {
     <div class="fm-sep"></div>
     <button type="button" data-${p}mobile aria-pressed="${mobile}"><i style="background:${couleurHex(m.couleur)}"></i><span>${echapper(m.nom)} <small>en plus</small></span><span class="inter"></span></button></div>`;
 }
+// Grille des icônes du formulaire : sans celles mises de côté (sauf l'icône actuelle)
+const iconeCachee = (k, g) => donnees.iconesCachees.groupes.includes(g) || donnees.iconesCachees.icones.includes(k);
+function grillesIconesHTML() {
+  const q = simplifier(form.icCherche || "");
+  const groupes = form.type === "objet" ? [...ICONES_GROUPES.slice(1), ICONES_GROUPES[0]] : ICONES_GROUPES;
+  const html = groupes.map(([g, l]) => {
+    // Recherche : les icônes mises de côté sont trouvables aussi (juste pas proposées dans la liste)
+    const ics = Object.entries(l).filter(([k, n]) => q ? simplifier(n + " " + g).includes(q) : k === form.ic || !iconeCachee(k, g));
+    return ics.length ? `<div class="h4 f-ic-titre">${g}</div><div class="f-ic-grille">${ics.map(([k, n]) => `<button type="button" data-ic="${k}" aria-pressed="${k === form.ic}" aria-label="${n}" title="${n}">${icone("i-" + k)}</button>`).join("")}</div>` : "";
+  }).join("");
+  // « Celle du type » (sans icône choisie) toujours en tête
+  return `<div class="f-ic-grille"><button type="button" data-ic="" aria-pressed="${!form.ic}" aria-label="Celle du type" title="Celle du type">${icone(TYPES[form.type].ic)}</button></div>`
+    + (html || `<p class="fm-vide">Aucune icône pour « ${echapper(form.icCherche)} »</p>`);
+}
 function panneauHTML(p) {
   const coche = on => on ? icone("check") : "";
   if (p === "type") return `<div class="fm-liste">${ORDRE_TYPES.map(t => `<button type="button" data-type="${t}" aria-pressed="${t === form.type}">${icone(TYPES[t].ic)}<span>${TYPES[t].nom}</span>${coche(t === form.type)}</button>`).join("")}</div>`;
   if (p === "photo") return `<div class="fm-deux"><button type="button" class="btn" data-action="photo">${icone("camera")}Changer la photo</button><button type="button" class="btn danger" data-action="retirer-photo">${icone("trash")}Retirer</button></div>`;
   if (p === "icone") return `<div class="f-couleurs">${["", ...COULEURS].map(c => `<button type="button" class="pastel${c ? " coul-" + c : " aucune"}" data-couleur="${c}" aria-pressed="${c === form.couleur}" aria-label="${c || "Sans couleur"}"></button>`).join("")}</div>
-    ${(form.type === "objet" ? [...ICONES_GROUPES.slice(1), ICONES_GROUPES[0]] : ICONES_GROUPES).map(([g, l], i) => `<div class="h4 f-ic-titre">${g}</div><div class="f-ic-grille">${i === 0 ? `<button type="button" data-ic="" aria-pressed="${!form.ic}" aria-label="Celle du type">${icone(TYPES[form.type].ic)}</button>` : ""}${Object.entries(l).map(([k, n]) => `<button type="button" data-ic="${k}" aria-pressed="${k === form.ic}" aria-label="${n}" title="${n}">${icone("i-" + k)}</button>`).join("")}</div>`).join("")}`;
+    <div class="fm-cherche fm-ic-cherche">${icone("search")}<input id="f-ic-cherche" placeholder="Chercher une icône…" maxlength="30" value="${echapper(form.icCherche || "")}" aria-label="Chercher une icône"></div>
+    <div id="fm-ic-grilles">${grillesIconesHTML()}</div>`;
   if (p === "statut") return listeStatutsHTML(form.etat, form.mobile, "f");
   if (p === "tags") return `<div class="fm-tags"><div class="fm-cherche">${icone("search")}<input id="f-tag-cherche" placeholder="Chercher ou créer un tag…" maxlength="40" value="${echapper(form.cherche)}" enterkeyhint="done" aria-label="Tag"></div>
       <div id="fm-tags-grille" class="fm-grille-tags"></div></div>`;
@@ -1578,6 +1606,25 @@ $("choix-principal").addEventListener("change", ev => {
 });
 function afficherTheme() {
   document.querySelectorAll("[data-theme-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.themeChoix === reglages.theme));
+}
+// --- Réglages › Icônes : mettre de côté des groupes entiers (interrupteur) ou une icône (la toucher) ---
+// Synchronisé (donnees.iconesCachees) et gardé dans l'Excel. Une icône déjà utilisée reste affichée sur ses éléments.
+function afficherIconesReglage() {
+  const c = donnees.iconesCachees;
+  $("icones-corps").innerHTML = ICONES_GROUPES.map(([g, l]) => {
+    const on = !c.groupes.includes(g), cles = Object.keys(l), vis = cles.filter(k => !c.icones.includes(k)).length;
+    return `<div class="icr-groupe">
+      <button class="icr-tete" data-icr-groupe="${echapper(g)}" aria-pressed="${on}"><span>${g}</span><span class="nb">${on ? `${vis}/${cles.length}` : ""}</span><span class="inter"></span></button>
+      ${on ? `<div class="f-ic-grille icr-grille">${Object.entries(l).map(([k, n]) => `<button data-icr="${k}" aria-pressed="${!c.icones.includes(k)}" aria-label="${n}" title="${n}">${icone("i-" + k)}</button>`).join("")}</div>` : ""}
+    </div>`;
+  }).join("");
+}
+function basculerIconeReglage(sorte, val) {
+  const c = donnees.iconesCachees, liste = sorte === "groupe" ? c.groupes : c.icones;
+  const i = liste.indexOf(val);
+  i >= 0 ? liste.splice(i, 1) : liste.push(val);
+  sauverDonnees(); vibrer("tic");
+  afficherIconesReglage();
 }
 
 // --- Réglages › Statuts et tags (v0.10) ---
@@ -1908,9 +1955,12 @@ document.addEventListener("click", ev => {
   if ((b = el("[data-vib-choix]"))) { changerReglage("vibrations", b.dataset.vibChoix === "oui"); afficherReglages(); vibrer("succes"); return; }
   if ((b = el("[data-cols-choix]"))) { changerReglage("colonnes", b.dataset.colsChoix); document.documentElement.dataset.cols = b.dataset.colsChoix; afficherReglages(); return; }
   if ((b = el("[data-anim-choix]"))) { changerReglage("animations", b.dataset.animChoix); document.documentElement.dataset.anim = b.dataset.animChoix; afficherReglages(); return; }
-  if (t === $("ecran-reglages") || t === $("ecran-theme") || t === $("ecran-archive") || t === $("ecran-etiquettes")) { naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : ""); return; }
+  if (t === $("ecran-reglages") || t === $("ecran-theme") || t === $("ecran-archive") || t === $("ecran-etiquettes") || t === $("ecran-icones")) { naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : ""); return; }
   if ((b = el("[data-restaurer]"))) { restaurer(b.dataset.restaurer); return; }
   if ((b = el("[data-supprimer-def]"))) { supprimerDefinitif(b.dataset.supprimerDef); return; }
+  // Réglages › Icônes
+  if ((b = el("[data-icr-groupe]"))) { basculerIconeReglage("groupe", b.dataset.icrGroupe); return; }
+  if ((b = el("[data-icr]"))) { basculerIconeReglage("icone", b.dataset.icr); return; }
   // Réglages › Statuts et tags
   if (el("#ecran-etiquettes") && !$("ecran-etiquettes").hidden) {
     if (el("[data-action-etiq='retour']")) { if (etiq.multi) retour(); else naviguer("reglages"); return; }
@@ -2040,8 +2090,8 @@ document.addEventListener("click", ev => {
       if (form.panneau === "tags" && matchMedia("(pointer: fine)").matches) $("f-tag-cherche")?.focus();   // tel : pas de clavier imposé
       return;
     }
-    if ((b = el("[data-ic]"))) { form.ic = b.dataset.ic; majForm(); vibrer("tic"); return; }
-    if ((b = el("[data-couleur]"))) { form.couleur = b.dataset.couleur; majForm(); vibrer("tic"); return; }
+    if ((b = el("[data-ic]"))) { form.ic = b.dataset.ic; majForm(true); $("voile").querySelectorAll("[data-ic]").forEach(x => x.setAttribute("aria-pressed", x.dataset.ic === form.ic)); vibrer("tic"); return; }
+    if ((b = el("[data-couleur]"))) { form.couleur = b.dataset.couleur; majForm(true); $("voile").querySelectorAll("[data-couleur]").forEach(x => x.setAttribute("aria-pressed", x.dataset.couleur === form.couleur)); vibrer("tic"); return; }
     if ((b = el("[data-fstatut]"))) {
       form.etat = b.dataset.fstatut;
       if (form.etat === "aranger") form.mobile = false;   // « à ranger » et « mobile » s'excluent
@@ -2186,6 +2236,7 @@ document.addEventListener("input", ev => {
   else if (ev.target.id === "recherche") afficherAccueil();
   else if (ev.target.id === "archive-cherche") afficherArchive();
   else if (ev.target.id === "f-tag-cherche") { form.cherche = ev.target.value; majGrilleTags(); }
+  else if (ev.target.id === "f-ic-cherche") { form.icCherche = ev.target.value; $("fm-ic-grilles").innerHTML = grillesIconesHTML(); }
   else if (ev.target.id === "f-note" || ev.target.id === "f-sert") ajusterNote();
   else if (["f-date", "f-prix", "f-garantie"].includes(ev.target.id)) majAchatResume();
   else if (ev.target.id === "f-nom") ev.target.classList.remove("manque");
@@ -2624,7 +2675,9 @@ $("btn-export").addEventListener("click", async () => {
       { header: "Sorte", key: "sorte", width: 9 }, { header: "Nom", key: "nom", width: 26 },
       { header: "Couleur", key: "couleur", width: 12 }, { header: "ID", key: "id", width: 12 }
     ], [...donnees.statuts.map(s => ({ sorte: "Statut", nom: s.nom, couleur: s.couleur, id: s.id })),
-      ...Object.entries(donnees.tagsCouleurs).sort(([a], [b]) => a.localeCompare(b, "fr")).map(([t, c]) => ({ sorte: "Tag", nom: t, couleur: c, id: "" }))], { hauteur: 21 });
+      ...Object.entries(donnees.tagsCouleurs).sort(([a], [b]) => a.localeCompare(b, "fr")).map(([t, c]) => ({ sorte: "Tag", nom: t, couleur: c, id: "" })),
+      ...donnees.iconesCachees.groupes.map(g => ({ sorte: "Groupe d'icônes caché", nom: g, couleur: "", id: "" })),
+      ...donnees.iconesCachees.icones.map(k => ({ sorte: "Icône cachée", nom: ICONES_CHOIX[k] || k, couleur: "", id: k }))], { hauteur: 21 });
     await telechargerClasseur(wb, NOM_APPLI);
   } catch (err) { afficherToast("Export impossible : " + err.message, null); }
 });
@@ -2649,12 +2702,14 @@ $("fichier-import").addEventListener("change", async ev => {
     const cleDe = (table, t) => Object.keys(table).find(k => simplifier(table[k]) === simplifier(t) || k === simplifier(t)) || "";
     // Statuts et couleurs des tags (onglet absent = fichier ancien : on garde ceux de l'appli)
     const ongletSt = wb.getWorksheet("Statuts et tags");
-    let statutsLus = null; const tagsLus = {};
+    let statutsLus = null; const tagsLus = {}, cachesLus = { groupes: [], icones: [] };
     ongletSt?.eachRow((rang, n) => {
       if (n === 1) return;
       const [sorte, nom, couleur, id] = [1, 2, 3, 4].map(i => String(rang.getCell(i).text ?? "").trim());
       if (!nom) return;
       if (simplifier(sorte) === "tag") tagsLus[nom.replace(/^#+/, "")] = simplifier(couleur);
+      else if (simplifier(sorte).startsWith("groupe")) cachesLus.groupes.push(nom);
+      else if (simplifier(sorte).startsWith("icone")) cachesLus.icones.push(id || cleDe(ICONES_CHOIX, nom));
       else (statutsLus ||= []).push({ id: id || nouvelId(), nom, couleur: simplifier(couleur) });
     });
     const statutsImport = statutsLus ? normaliserDonnees({ statuts: statutsLus }).statuts : donnees.statuts;
@@ -2696,7 +2751,7 @@ $("fichier-import").addEventListener("change", async ev => {
     if (!confirm(`Remplacer tout l'inventaire par les ${lus.length} éléments du fichier ?`)) return;
     const anciens = [...elements.keys()].filter(id => !ids.has(id));
     const avant = new Map(elements);
-    if (ongletSt) { donnees.statuts = statutsImport; donnees.tagsCouleurs = normaliserDonnees({ tagsCouleurs: tagsLus }).tagsCouleurs; sauverDonnees(); }
+    if (ongletSt) { donnees.statuts = statutsImport; donnees.tagsCouleurs = normaliserDonnees({ tagsCouleurs: tagsLus }).tagsCouleurs; donnees.iconesCachees = normaliserDonnees({ iconesCachees: cachesLus }).iconesCachees; sauverDonnees(); }
     effacer(anciens);
     // Gardés depuis l'appli quand le fichier ne les a pas (ancien fichier) ; date de création et photo de facture : toujours
     ecrire(lus.map(l => normaliser(l.id, { ...l, parent: l.parentId, plan: plans.get(l.id), vue: vues.get(l.id),
