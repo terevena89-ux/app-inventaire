@@ -966,3 +966,20 @@ button.reg:active { background: var(--appui); }
 .icr-grille { padding-bottom: 10px; }
 .icr-grille button[aria-pressed="false"] { opacity: .3; box-shadow: inset 0 0 0 1px var(--trait); }
 .icr-grille button[aria-pressed="true"] { background: none; color: var(--texte); box-shadow: none; }
+
+/* ---------- Je garde ? ---------- */
+.gq-tete { min-height: 36px; }
+.gq-x { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; color: var(--danger); }
+.gq-x:active { background: var(--appui); }
+.gq-barre { height: 4px; margin: 4px 0 14px; border-radius: 2px; background: var(--trait); overflow: hidden; }
+.gq-barre i { display: block; height: 100%; background: var(--accent-fond); transition: width .25s; }
+.gq-q { margin: 0 2px 14px; font-size: 18px; line-height: 1.3; font-weight: 600; }
+.gq-reps { display: grid; gap: 8px; }
+.gq-rep { min-height: 48px; padding: 8px 14px; border: 1px solid var(--trait); border-radius: 12px; text-align: left; font-size: 16px; }
+.gq-rep:active, .gq-rep[aria-pressed="true"] { background: var(--accent-doux); border-color: var(--accent-fond); }
+.gq-verdict { display: grid; gap: 4px; margin: 6px 0 10px; padding: 14px; border-radius: 14px; text-align: center;
+  background: color-mix(in srgb, var(--gq) 16%, transparent); border: 1px solid color-mix(in srgb, var(--gq) 45%, transparent); }
+.gq-verdict b { font-size: 24px; color: var(--gq); }
+.gq-verdict span { color: var(--discret); font-size: 14px; }
+.gq-raisons { margin: 0 0 14px; padding-left: 20px; display: grid; gap: 4px; font-size: 15px; }
+.gq-encore { width: 100%; }

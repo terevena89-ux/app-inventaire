@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.11.1";
+const VERSION = "v0.12.0";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -321,7 +321,7 @@ function descendants(id) {
 let dansId = "";
 let hashActuel = "";   // adresse de l'écran affiché (sans le #)
 let hashSous = "";     // écran de base sous une fenêtre (fiche, réglages…) : on y revient en la fermant
-const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "boite", "plan", "vue", "reglages", "theme", "archive", "etiquettes", "icones"];
+const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "boite", "plan", "vue", "reglages", "theme", "archive", "etiquettes", "icones", "garder"];
 const cleDe = h => String(h).split("=")[0];
 function naviguer(adresse) {
   if (history.state?.socle) history.pushState({ appli: 1 }, "", "#" + adresse);   // ré-armer le retour
@@ -335,7 +335,7 @@ function cibleRetour() {
   if (cle === "theme" || cle === "archive" || cle === "etiquettes" || cle === "icones") return "reglages";
   // Pop-up des boîtes : une fiche ouverte par-dessus revient à la boîte ; une sous-boîte revient à la boîte d'avant
   if (cle === "boite" && pileBoites.length > 1) return "boite=" + pileBoites.at(-2).id;
-  if (cle !== "boite" && !["plan", "vue", "reglages", "theme", "archive", "etiquettes", "icones"].includes(cle) && COUCHES.includes(cle) && pileBoites.length) return "boite=" + pileBoites.at(-1).id;
+  if (cle !== "boite" && !["plan", "vue", "reglages", "theme", "archive", "etiquettes", "icones", "garder"].includes(cle) && COUCHES.includes(cle) && pileBoites.length) return "boite=" + pileBoites.at(-1).id;
   if (COUCHES.includes(cle)) return COUCHES.includes(cleDe(hashSous)) ? "" : hashSous;
   if ($("recherche").value.trim() || filtre || rechercheIci) return "effacer";
   if (onglet !== "maison") return dansId ? "dans=" + dansId : "";
@@ -351,6 +351,7 @@ function retour() {
   const conf = $("voile").querySelector(".confirme");
   if (conf) { conf.remove(); return true; }   // retour pendant « Enregistrer ? » = continuer à modifier
   if (voileType === "form" && form && !form.lacher && form.depart && signatureForm() !== form.depart) { demanderQuitter(); return true; }
+  if (cleDe(hashActuel) === "garder" && gqPrecedente()) return true;
   if (cleDe(hashActuel) === "etiquettes" && etiq.multi) { etiq.multi = ""; etiq.coches.clear(); etiq.cherche = ""; afficherEtiquettes(); return true; }
   const c = cibleRetour();
   if (c === null) return false;
@@ -367,7 +368,7 @@ window.addEventListener("popstate", ev => {
 history.replaceState({ socle: 1 }, "", location.href);
 history.pushState({ appli: 1 }, "", location.href);
 
-const MODALES = ["reglages", "theme", "archive", "etiquettes", "icones"];
+const MODALES = ["reglages", "theme", "archive", "etiquettes", "icones", "garder"];
 function montrer(nom) {
   document.querySelectorAll(".ecran").forEach(e => {
     const n = e.id.slice(6);
@@ -427,7 +428,8 @@ function router() {
     fermerVoile(); montrer(cle);
     if (cle === "reglages") afficherReglages(); else if (cle === "archive") afficherArchive();
     else if (cle === "etiquettes") { etiq.ouvert = etiq.menu = etiq.multi = ""; afficherEtiquettes(); }
-    else if (cle === "icones") afficherIconesReglage(); else afficherTheme();
+    else if (cle === "icones") afficherIconesReglage();
+    else if (cle === "garder") { Object.assign(gq, { etape: 0, rep: {}, pile: [], marque: null }); afficherGarder(); } else afficherTheme();
     afficherMenu();
     return;
   }
@@ -467,7 +469,7 @@ function router() {
   else if (cle !== "plan" && cle !== "vue") fermerVoile();
   // Boîtes en pop-up : gardées sous une fiche ouverte depuis elles ; fermées en changeant d'écran
   if (cle === "boite") afficherPileBoites(val);
-  else if (!COUCHES.includes(cle) || ["plan", "vue", "reglages", "theme", "archive", "etiquettes", "icones"].includes(cle)) fermerBoites(false);
+  else if (!COUCHES.includes(cle) || ["plan", "vue", "reglages", "theme", "archive", "etiquettes", "icones", "garder"].includes(cle)) fermerBoites(false);
 }
 // ---------- Relier (plan et vue de face) ----------
 // Un élément n'est relié qu'à un seul dessin dans tout l'inventaire (pièce / meuble d'un plan, case / forme
@@ -736,7 +738,7 @@ function afficherMenu() {
     h += `<div class="m-sep"></div><div class="h4 m-h4">Vous êtes ici</div>` +
       ch.map((a, i) => it(a.principal && !a.parent ? "" : "dans=" + a.id, a.principal && !a.parent ? "home" : icDe(a), a.nom, a === cur, i)).join("");
   }
-  h += `<div class="m-bas"><div class="m-sep"></div>${it("reglages", "settings", "Réglages", modale)}</div>`;
+  h += `<div class="m-bas"><div class="m-sep"></div>${it("garder", "question", "Je garde ?", cle === "garder")}${it("reglages", "settings", "Réglages", modale && cle !== "garder")}</div>`;
   m.innerHTML = h;
 }
 function ouvrirMenu(oui) {
@@ -1627,6 +1629,88 @@ function basculerIconeReglage(sorte, val) {
   afficherIconesReglage();
 }
 
+// ---------- Je garde ? (questionnaire, rien n'est enregistré) ----------
+// Chaque réponse = [libellé, points, raison]. Points > 0 poussent à garder, < 0 à s'en séparer.
+// Raccourcis : obligation → Garder ; cassé + pas sentimental → Jeter ; Revente posée seulement si on penche vers « s'en séparer ».
+const GQ = [
+  { id: "oblig", q: "Tu dois le garder (papier officiel, garantie, objet prêté) ?", rep: [["Oui", 0, ""], ["Non", 0, ""]] },
+  { id: "etat", q: "Il marche, il est en bon état ?", rep: [["Oui", 0, ""], ["Réparable", -1, "Il faut le réparer"], ["Cassé ou abîmé", -2, "Cassé ou abîmé"]] },
+  { id: "usage", q: "Quand t'en es-tu servi pour la dernière fois ?", rep: [["Ce mois-ci", 3, "Servi ce mois-ci"], ["Cette année", 1, "Servi cette année"], ["Plus d'un an", -2, "Pas servi depuis plus d'un an"], ["Jamais", -3, "Jamais servi"]] },
+  { id: "projet", q: "Tu as un usage précis prévu dans les 6 prochains mois ?", rep: [["Oui", 2, "Un usage est prévu"], ["Non", -1, "Aucun usage prévu"]] },
+  { id: "rachat", q: "Si tu le perdais aujourd'hui, tu le rachèterais ?", rep: [["Oui", 3, "Tu le rachèterais"], ["Pas sûr", 0, ""], ["Non", -3, "Tu ne le rachèterais pas"]] },
+  { id: "aime", q: "Il te plaît quand tu le vois ou l'utilises ?", rep: [["Oui", 2, "Il te plaît"], ["Bof", -1, "Il ne te plaît qu'à moitié"], ["Non", -2, "Il ne te plaît pas"]] },
+  { id: "senti", q: "Il te rappelle une personne ou un moment important ?", rep: [["Oui", 3, "Valeur sentimentale"], ["Un peu", 1, "Un peu de valeur sentimentale"], ["Non", 0, ""]] },
+  { id: "doublon", q: "Tu as un autre objet qui fait la même chose ?", rep: [["Oui", -2, "Tu en as un autre qui fait pareil"], ["Non", 0, ""]] },
+  { id: "vingt", q: "Le racheter coûterait moins de 20 € et moins de 20 min ?", rep: [["Oui", -1, "Facile à racheter si besoin"], ["Non", 1, "Difficile à racheter"]] },
+  { id: "place", q: "Il prend une place qui te manque pour autre chose ?", rep: [["Oui", -2, "Il prend une place utile"], ["Non", 0, ""]] },
+  { id: "entretien", q: "Il te demande du ménage, de l'entretien ou du rangement pénible ?", rep: [["Oui", -1, "Il demande de l'entretien"], ["Non", 0, ""]] },
+  { id: "revente", q: "Il vaut plus de ~30 € d'occasion ?", rep: [["Oui", 0, "Il se revend bien"], ["Non", 0, ""]] },
+];
+const GQ_VERDICTS = {
+  garder: { nom: "Garder", couleur: "vert", phrase: "Il a sa place chez toi." },
+  reparer: { nom: "Réparer", couleur: "bleu", phrase: "À garder, une fois réparé." },
+  doute: { nom: "Boîte à doute", couleur: "ambre", phrase: "Range-le hors de vue 3 mois : s'il ne t'a pas manqué, donne-le." },
+  vendre: { nom: "Vendre", couleur: "violet", phrase: "Il peut rapporter un peu." },
+  donner: { nom: "Donner", couleur: "turquoise", phrase: "Il servira mieux à quelqu'un d'autre." },
+  jeter: { nom: "Jeter", couleur: "rouge", phrase: "Recyclerie ou déchetterie si possible." },
+};
+const gq = { etape: 0, rep: {}, pile: [] };   // pile = questions déjà posées (pour revenir en arrière)
+const gqRep = id => { const q = GQ.find(x => x.id === id), i = gq.rep[id]; return i == null ? null : q.rep[i]; };
+const gqScore = () => GQ.reduce((s, q) => s + (gqRep(q.id)?.[1] || 0), 0);
+// Verdict final, ou null s'il reste une question à poser (gq.etape est alors avancé jusqu'à elle)
+function gqSuite() {
+  const r = id => gq.rep[id];
+  if (r("oblig") === 0) return "garder";
+  if (r("etat") === 2 && r("senti") === 2) return "jeter";
+  while (gq.etape < GQ.length && gq.rep[GQ[gq.etape].id] != null) gq.etape++;
+  const s = gqScore();
+  if (gq.etape < GQ.length && !(GQ[gq.etape].id === "revente" && (s >= 0 || r("etat") === 2))) return null;
+  if (s >= 3) return r("etat") === 1 ? "reparer" : "garder";
+  if (s >= 0) return "doute";
+  if (r("etat") === 2) return "jeter";
+  return r("revente") === 0 ? "vendre" : "donner";
+}
+function afficherGarder() {
+  const v = gqSuite(), haut = `<div class="fhd gq-tete">
+    ${gq.pile.length ? `<button class="retour" data-gq="prec">‹ Précédente</button>` : `<span></span>`}
+    <button class="gq-x" data-aller="accueil" aria-label="Fermer">${icone("x")}</button></div>`;
+  if (!v) {
+    const q = GQ[gq.etape];
+    $("garder-corps").innerHTML = `${haut}
+      <div class="gq-barre"><i style="width:${Math.round(gq.etape / GQ.length * 100)}%"></i></div>
+      <h2 class="gq-q">${q.q}</h2>
+      <div class="gq-reps">${q.rep.map(([l], i) => `<button class="gq-rep" data-gq-rep="${i}" aria-pressed="${gq.marque === i}">${l}</button>`).join("")}</div>`;
+    return;
+  }
+  const d = GQ_VERDICTS[v], c = PALETTE[d.couleur];
+  // Raisons : les réponses qui ont le plus pesé dans le sens du verdict
+  const sens = ["garder", "reparer", "doute"].includes(v) ? 1 : -1;
+  let raisons = GQ.map(q => gqRep(q.id)).filter(x => x && x[2] && (v === "doute" || Math.sign(x[1]) === sens || (x[1] === 0 && sens < 0)))
+    .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3).map(x => x[2]);
+  if (gq.rep.oblig === 0) raisons = ["Tu dois le garder"];
+  else if (v === "jeter" && gq.rep.etat === 2) raisons = ["Cassé ou abîmé", ...raisons.filter(x => x !== "Cassé ou abîmé")].slice(0, 3);
+  else if (v === "vendre") raisons = ["Il se revend bien", ...raisons.filter(x => x !== "Il se revend bien")].slice(0, 3);
+  $("garder-corps").innerHTML = `${haut}
+    <div class="gq-verdict" style="--gq:${c}"><b>${d.nom}</b><span>${d.phrase}</span></div>
+    ${raisons.length ? `<ul class="gq-raisons">${raisons.map(x => `<li>${x}</li>`).join("")}</ul>` : ""}
+    <button class="btn plein gq-encore" data-gq="recommencer">${icone("rotate")}Recommencer</button>`;
+}
+function gqRepondre(i) {
+  const q = GQ[gq.etape];
+  gq.rep[q.id] = i; gq.pile.push(gq.etape); gq.etape++; gq.marque = null;
+  // Les réponses d'après une question changée sont effacées : elles ont pu être sautées ou mener ailleurs
+  GQ.slice(gq.etape).forEach(x => delete gq.rep[x.id]);
+  vibrer(gqSuite() ? "succes" : "tic");
+  afficherGarder();
+}
+function gqPrecedente() {
+  if (!gq.pile.length) return false;
+  gq.etape = gq.pile.pop(); gq.marque = gq.rep[GQ[gq.etape].id];   // réponse d’avant surlignée
+  GQ.slice(gq.etape).forEach(x => delete gq.rep[x.id]);
+  afficherGarder();
+  return true;
+}
+
 // --- Réglages › Statuts et tags (v0.10) ---
 // Cases en 2 colonnes. Toucher une case = la déplier (nom + couleur). « ⋯ » = Voir / Ajouter à plusieurs / Supprimer.
 // « Ajouter à plusieurs » = liste à cocher dans le même écran. Clé d'une case : "s:<id statut>" ou "t:<tag>".
@@ -1955,9 +2039,12 @@ document.addEventListener("click", ev => {
   if ((b = el("[data-vib-choix]"))) { changerReglage("vibrations", b.dataset.vibChoix === "oui"); afficherReglages(); vibrer("succes"); return; }
   if ((b = el("[data-cols-choix]"))) { changerReglage("colonnes", b.dataset.colsChoix); document.documentElement.dataset.cols = b.dataset.colsChoix; afficherReglages(); return; }
   if ((b = el("[data-anim-choix]"))) { changerReglage("animations", b.dataset.animChoix); document.documentElement.dataset.anim = b.dataset.animChoix; afficherReglages(); return; }
-  if (t === $("ecran-reglages") || t === $("ecran-theme") || t === $("ecran-archive") || t === $("ecran-etiquettes") || t === $("ecran-icones")) { naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : ""); return; }
+  if (t === $("ecran-reglages") || t === $("ecran-theme") || t === $("ecran-archive") || t === $("ecran-etiquettes") || t === $("ecran-icones") || t === $("ecran-garder")) { naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : ""); return; }
   if ((b = el("[data-restaurer]"))) { restaurer(b.dataset.restaurer); return; }
   if ((b = el("[data-supprimer-def]"))) { supprimerDefinitif(b.dataset.supprimerDef); return; }
+  // Je garde ?
+  if ((b = el("[data-gq-rep]"))) { gqRepondre(+b.dataset.gqRep); return; }
+  if ((b = el("[data-gq]"))) { if (b.dataset.gq === "prec") gqPrecedente(); else { Object.assign(gq, { etape: 0, rep: {}, pile: [], marque: null }); afficherGarder(); vibrer("tic"); } return; }
   // Réglages › Icônes
   if ((b = el("[data-icr-groupe]"))) { basculerIconeReglage("groupe", b.dataset.icrGroupe); return; }
   if ((b = el("[data-icr]"))) { basculerIconeReglage("icone", b.dataset.icr); return; }

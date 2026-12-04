@@ -1,6 +1,9 @@
 # Inventaire — journal des nouveautés
 
 
+## 0.12.0 — 2026-12-04
+- **Je garde ?** (menu latéral) : petit questionnaire pour décider si on garde un objet. 12 questions une par une (obligation, état, usage, projet, rachat, goût, souvenir, doublon, règle 20/20, place, entretien, revente), raccourcis quand la réponse est évidente, puis verdict : Garder, Réparer, Boîte à doute, Vendre, Donner ou Jeter, avec les raisons.
+
 ## 0.11.1 — 2026-12-03
 - **254 icônes au choix** (au lieu de 72), en 12 groupes : contenants, meubles et pièces, vêtements, cuisine, maison et ménage, bricolage et jardin, électronique, papiers et bureau, sport et voyage, loisirs et fêtes, santé, enfants et animaux.
 - Case « Chercher une icône… » dans le choix de l’icône (trouve aussi les icônes mises de côté).
