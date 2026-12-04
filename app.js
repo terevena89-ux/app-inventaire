@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.12.0";
+const VERSION = "v0.12.1";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -184,8 +184,10 @@ function effacer(ids) {
     lot.commit().catch(erreurEcriture);
   }
 }
+let videHorsLigne = false;  // 1er lancement sans réseau : données pas encore reçues
 function sauverDonnees() {
   if (MODE_DEMO) { sauverDemo(); return; }
+  if (videHorsLigne) return;   // écraserait mes vrais réglages au retour du réseau
   setDoc(refDonnees(), { ...donnees, maj: serverTimestamp() }).catch(erreurEcriture);
 }
 function sauverDemo() {
@@ -224,11 +226,19 @@ function demarrerFirebase() {
         if (charge) rafraichir();   // statuts / couleurs changés sur l'autre appareil
       }
     });
-    let charge = false;
+    let charge = false, copieVide = false;
+    // Rien en mémoire et pas de réponse du serveur (hors ligne, réseau faible) : appli vide + bandeau
+    setTimeout(() => {
+      if (charge) return;
+      charge = videHorsLigne = true; GardeFiche.horsLigne(true);
+      indexer(); router();
+    }, 6000);
     onSnapshot(collection(db, "users", uid, NOM_APPLI, "donnees", "elements"), { includeMetadataChanges: true }, snap => {
       metaElements = snap.metadata; majSynchro();
       // Copie locale vide au tout premier lancement ≠ « rien du tout » : on attend le serveur
-      if (snap.empty && snap.metadata.fromCache && !charge) return;
+      copieVide = snap.empty && snap.metadata.fromCache;
+      if (copieVide && !charge) return;
+      if (videHorsLigne && !snap.metadata.fromCache) { videHorsLigne = false; GardeFiche.horsLigne(false); }
       elements = new Map(snap.docs.map(d => [d.id, normaliser(d.id, d.data())]));
       if (!charge) {
         charge = true; indexer(); router();

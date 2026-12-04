@@ -1,6 +1,10 @@
 # Inventaire — journal des nouveautés
 
 
+## 0.12.1 — 2026-12-04
+- Sans réseau : l’appli ne reste plus sur un écran blanc ou un chargement sans fin (copie de secours au bout de 3 s si le réseau est faible ; Firebase gardé d’une version à l’autre ; tout premier lancement hors ligne : appli vide + bandeau « Hors ligne »).
+- Touche retour d’Android : ferme aussi l’écran Notes.
+
 ## 0.12.0 — 2026-12-04
 - **Je garde ?** (menu latéral) : petit questionnaire pour décider si on garde un objet. 12 questions une par une (obligation, état, usage, projet, rachat, goût, souvenir, doublon, règle 20/20, place, entretien, revente), raccourcis quand la réponse est évidente, puis verdict : Garder, Réparer, Boîte à doute, Vendre, Donner ou Jeter, avec les raisons.
 
