@@ -387,7 +387,9 @@ button.reg:active { background: var(--appui); }
 [data-theme="sombre"] #toast-annuler { color: #8E5F33; }
 
 /* Couleurs des modules communs (champs-mobile.js, notes-idees.js) */
-.pm-voile, .ni-ecran { --pm-fond: var(--carte); --pm-texte: var(--texte); --pm-discret: var(--discret); --pm-trait: var(--trait); --pm-accent: var(--accent); --pm-champ: var(--fond); --pm-appui: var(--appui); --pm-police: var(--police); }
+.pm-voile, .ni-ecran, .rc-zone, .rc-ecran, .rc-bulle { --pm-fond: var(--carte); --pm-texte: var(--texte); --pm-discret: var(--discret); --pm-trait: var(--trait); --pm-accent: var(--accent); --pm-champ: var(--fond); --pm-appui: var(--appui); --pm-police: var(--police); --rc-fond: var(--fond); --rc-danger: var(--danger); }
+#reglages-communs .groupe .deux { padding: 8px; }
+.deux > .btn:only-child { grid-column: 1 / -1; }
 
 /* ---------- Couleurs au choix (8 pastels) ---------- */
 .coul-jaune { --cf: #FAC775; --ct: #412402; }

@@ -1,5 +1,10 @@
 # Inventaire — journal des nouveautés
 
+## 0.12.2 — 2026-12-19
+- Réglages dans l’ordre commun à toutes mes applis : Accueil, Recherche, Rangement, puis Affichage › Données › Compte › À propos.
+- Nouveaux réglages : ouvrir l’appli sur l’accueil ou directement dans la recherche ; emplacement complet ou court (les deux derniers rangements) dans les résultats.
+- Rappel de sauvegarde Excel (Jamais / 2 sem. / 1 mois), Nouveautés (ce journal), Réinitialiser cet appareil.
+
 
 ## 0.12.1 — 2026-12-04
 - Sans réseau : l’appli ne reste plus sur un écran blanc ou un chargement sans fin (copie de secours au bout de 3 s si le réseau est faible ; Firebase gardé d’une version à l’autre ; tout premier lancement hors ligne : appli vide + bandeau « Hors ligne »).

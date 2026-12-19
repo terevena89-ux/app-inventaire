@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.12.1";
+const VERSION = "v0.12.2";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -200,7 +200,7 @@ function demarrerDemo() {
     donnees = normaliserDonnees(d.donnees || {});
     elements = new Map((d.elements || []).map(e => [e.id, normaliser(e.id, e)]));
   } catch (e) { /* on part de zéro */ }
-  $("compte-info").textContent = "Mode démo : données sur cet appareil seulement.";
+  texteCompte = "Mode démo : sur cet appareil seulement";
   majSynchro();
   indexer();
   router();
@@ -217,7 +217,7 @@ function demarrerFirebase() {
   onAuthStateChanged(auth, user => {
     if (!user) { montrer("connexion"); return; }
     uid = user.uid;
-    $("compte-info").textContent = `Connecté : ${user.displayName || user.email}`;
+    texteCompte = `Connecté : ${user.displayName || user.email}`;
     onSnapshot(refDonnees(), { includeMetadataChanges: true }, snap => {
       metaDonnees = snap.metadata; majSynchro();
       if (snap.exists()) {
@@ -315,6 +315,8 @@ function ancetres(e) {   // du plus haut au parent direct ; garde-fou contre une
 }
 const cheminTexte = e => ancetres(e).map(a => a.nom).join(" › ");
 const cheminComplet = e => [...ancetres(e), e].map(a => a.nom).join(" › ");
+// Résultats de recherche : réglage Emplacement « Court » = les deux derniers rangements
+const cheminResultat = e => ancetres(e).slice(reglages.chemin === "court" ? -2 : 0).map(a => a.nom).join(" › ");
 function descendants(id) {
   const out = [], pile = [id], vus = new Set([id]);
   while (pile.length) for (const k of enfants(pile.pop())) if (!vus.has(k.id)) { vus.add(k.id); out.push(k.id); pile.push(k.id); }
@@ -331,7 +333,7 @@ function descendants(id) {
 let dansId = "";
 let hashActuel = "";   // adresse de l'écran affiché (sans le #)
 let hashSous = "";     // écran de base sous une fenêtre (fiche, réglages…) : on y revient en la fermant
-const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "boite", "plan", "vue", "reglages", "theme", "archive", "etiquettes", "icones", "garder"];
+const COUCHES = ["fiche", "modifier", "ajouter", "deplacer", "sortir", "verifier", "endroit", "boite", "plan", "vue", "reglages", "archive", "etiquettes", "icones", "garder"];
 const cleDe = h => String(h).split("=")[0];
 function naviguer(adresse) {
   if (history.state?.socle) history.pushState({ appli: 1 }, "", "#" + adresse);   // ré-armer le retour
@@ -342,10 +344,10 @@ const aller = naviguer, remplacer = naviguer;
 // Que fait « retour » maintenant ? (null = rien, on peut quitter l'appli)
 function cibleRetour() {
   const cle = cleDe(hashActuel);
-  if (cle === "theme" || cle === "archive" || cle === "etiquettes" || cle === "icones") return "reglages";
+  if (cle === "archive" || cle === "etiquettes" || cle === "icones") return "reglages";
   // Pop-up des boîtes : une fiche ouverte par-dessus revient à la boîte ; une sous-boîte revient à la boîte d'avant
   if (cle === "boite" && pileBoites.length > 1) return "boite=" + pileBoites.at(-2).id;
-  if (cle !== "boite" && !["plan", "vue", "reglages", "theme", "archive", "etiquettes", "icones", "garder"].includes(cle) && COUCHES.includes(cle) && pileBoites.length) return "boite=" + pileBoites.at(-1).id;
+  if (cle !== "boite" && !["plan", "vue", "reglages", "archive", "etiquettes", "icones", "garder"].includes(cle) && COUCHES.includes(cle) && pileBoites.length) return "boite=" + pileBoites.at(-1).id;
   if (COUCHES.includes(cle)) return COUCHES.includes(cleDe(hashSous)) ? "" : hashSous;
   if ($("recherche").value.trim() || filtre || rechercheIci) return "effacer";
   if (onglet !== "maison") return dansId ? "dans=" + dansId : "";
@@ -378,7 +380,7 @@ window.addEventListener("popstate", ev => {
 history.replaceState({ socle: 1 }, "", location.href);
 history.pushState({ appli: 1 }, "", location.href);
 
-const MODALES = ["reglages", "theme", "archive", "etiquettes", "icones", "garder"];
+const MODALES = ["reglages", "archive", "etiquettes", "icones", "garder"];
 function montrer(nom) {
   document.querySelectorAll(".ecran").forEach(e => {
     const n = e.id.slice(6);
@@ -427,8 +429,14 @@ window.visualViewport?.addEventListener("resize", majViewport);
 window.visualViewport?.addEventListener("scroll", majViewport);
 function fermerVoile() { cancelAnimationFrame(animEndroit); clearTimeout(animEndroit); $("voile").hidden = true; $("voile").innerHTML = ""; voileType = voileId = ""; form = null; }
 
+let dejaOuvert = false;
 function router() {
   if (!MODE_DEMO && !uid) return;
+  // Réglage « Ouvrir sur : Recherche » : curseur dans la case au lancement
+  if (!dejaOuvert) {
+    dejaOuvert = true;
+    if (reglages.ouverture === "recherche") setTimeout(() => { if (!hashActuel) $("recherche").focus(); }, 80);
+  }
   const h = decodeURIComponent(location.hash.slice(1));
   // Écran de base sous une fenêtre : noté ici (et pas dans naviguer) pour suivre aussi les adresses changées autrement
   if (COUCHES.includes(cleDe(h)) && !COUCHES.includes(cleDe(hashActuel))) hashSous = hashActuel;
@@ -439,7 +447,7 @@ function router() {
     if (cle === "reglages") afficherReglages(); else if (cle === "archive") afficherArchive();
     else if (cle === "etiquettes") { etiq.ouvert = etiq.menu = etiq.multi = ""; afficherEtiquettes(); }
     else if (cle === "icones") afficherIconesReglage();
-    else if (cle === "garder") { Object.assign(gq, { etape: 0, rep: {}, pile: [], marque: null }); afficherGarder(); } else afficherTheme();
+    else if (cle === "garder") { Object.assign(gq, { etape: 0, rep: {}, pile: [], marque: null }); afficherGarder(); }
     afficherMenu();
     return;
   }
@@ -479,7 +487,7 @@ function router() {
   else if (cle !== "plan" && cle !== "vue") fermerVoile();
   // Boîtes en pop-up : gardées sous une fiche ouverte depuis elles ; fermées en changeant d'écran
   if (cle === "boite") afficherPileBoites(val);
-  else if (!COUCHES.includes(cle) || ["plan", "vue", "reglages", "theme", "archive", "etiquettes", "icones", "garder"].includes(cle)) fermerBoites(false);
+  else if (!COUCHES.includes(cle) || ["plan", "vue", "reglages", "archive", "etiquettes", "icones", "garder"].includes(cle)) fermerBoites(false);
 }
 // ---------- Relier (plan et vue de face) ----------
 // Un élément n'est relié qu'à un seul dessin dans tout l'inventaire (pièce / meuble d'un plan, case / forme
@@ -633,7 +641,7 @@ const qteHTML = e => e.quantite != null ? `<span class="qte">×${e.quantite}</sp
 // niv : « Tout montrer », ligne décalée selon la profondeur.
 function ligneHTML(e, avecChemin, niv) {
   const cont = estContenant(e);
-  const sous = avecChemin ? (cheminTexte(e) || (e.mobile ? "" : "Tout en haut")) : niv != null ? e.sertA : (e.sertA || e.note.split("\n")[0]);
+  const sous = avecChemin ? (cheminResultat(e) || (e.mobile ? "" : "Tout en haut")) : niv != null ? e.sertA : (e.sertA || e.note.split("\n")[0]);
   return `<div class="ligne${cont ? " contenant" : ""}${e.quantite === 0 ? " epuise" : ""}${niv ? " arbre" : ""}" data-id="${e.id}"${niv ? ` style="--niv:${niv}"` : ""}>${vignette(e)}
     <div class="l-txt"><span class="l-nom"><span class="l-n">${echapper(e.nom)}</span>${qteHTML(e)}${pastillesHTML(e)}</span>${sous ? `<span class="l-sous${avecChemin ? " chemin" : ""}">${avecChemin ? icone("map-pin") : ""}${echapper(sous)}</span>` : ""}</div>
     ${cont && !avecChemin ? icone("chevron-right") : ""}</div>`;
@@ -1595,29 +1603,52 @@ function remplirDeplacer(e) {
   $("d-liste").innerHTML = html;
 }
 
-// --- Réglages ---
-const NOMS_THEME = { auto: "Auto", clair: "Clair", sombre: "Sombre" };
-function afficherReglages() {
-  $("version").textContent = VERSION;
-  $("theme-actuel").textContent = NOMS_THEME[reglages.theme] || "Auto";
-  document.querySelectorAll("[data-anim-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.animChoix === reglages.animations));
-  document.querySelectorAll("[data-cols-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.colsChoix === (reglages.colonnes || "2")));
-  document.querySelectorAll("[data-ajout-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.ajoutChoix === (reglages.ajout === "menu" ? "menu" : "facile")));
-  document.querySelectorAll("[data-glisser-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.glisserChoix === (reglages.glisserMenu || "bord")));
-  document.querySelectorAll("[data-vib-choix]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.vibChoix === "oui") === String(reglages.vibrations !== false)));
-  $("btn-deconnexion").hidden = MODE_DEMO;
-  // Lieu principal : son plan est sur l'accueil (synchronisé, c'est une donnée du lieu)
-  const lieux = enfants("").filter(e => e.type === "lieu"), p = lieuPrincipal();
-  $("choix-principal").innerHTML = `<option value="">Aucun</option>` + lieux.map(e => `<option value="${e.id}"${e === p ? " selected" : ""}>${echapper(e.nom)}</option>`).join("");
-  majSynchro();
-}
-$("choix-principal").addEventListener("change", ev => {
-  const id = ev.target.value;
-  ecrire([...elements.values()].filter(x => x.principal !== (x.id === id)).map(x => ({ ...x, principal: x.id === id })));
-  vibrer("succes");
+// --- Réglages : écran dessiné par reglages-communs.js (même ordre dans toutes mes applis) ---
+let texteCompte = "";
+ReglagesCommuns.init({
+  appli: NOM_APPLI, nom: "Inventaire", version: VERSION,
+  classes: { titre: "sect", groupe: "groupe", ligne: "reg", valeur: "val", segments: "seg", boutons: "deux", bouton: "btn", liste: "reg-select",
+    panneau: "fenetre-c", tete: "fhd", teteTitre: "titre", retour: "btn-icone" },
+  classeEcran: "modale",
+  icone: nom => nom === "chevron" ? icone("chevron-right") : "",
+  theme: { lire: () => reglages.theme, changer: v => { changerReglage("theme", v); window.appliquerTheme(v); } },
+  notes: () => NotesIdees.ouvrir(donnees.idees, texte => { donnees.idees = texte; sauverDonnees(); }),
+  excel: { exporter: exporterExcel, importer: () => $("fichier-import").click() },
+  compte: { info: () => texteCompte, synchro: $("bloc-synchro"), deconnecter: MODE_DEMO ? null : () => signOut(auth).then(() => location.reload()) },
+  reinit: { cles: [CLE_REGLAGES] },
+  pret: () => MODE_DEMO || !!uid,
+  apres: majSynchro
 });
-function afficherTheme() {
-  document.querySelectorAll("[data-theme-choix]").forEach(b => b.setAttribute("aria-pressed", b.dataset.themeChoix === reglages.theme));
+const regl = (cle, defaut, apres = () => {}) => ({ lire: () => reglages[cle] ?? defaut, changer: v => { changerReglage(cle, v); apres(v); } });
+function afficherReglages() {
+  if ($("reglages-communs").contains(document.activeElement)) return;   // pas pendant une saisie
+  const lieux = enfants("").filter(e => e.type === "lieu");
+  ReglagesCommuns.dessiner($("reglages-communs"), {
+    avant: [
+      { titre: "Accueil", lignes: [
+        // Synchronisé (c'est une donnée du lieu) : son plan est sur l'accueil
+        { nom: "Lieu principal", liste: [["", "Aucun"], ...lieux.map(e => [e.id, e.nom])], lire: () => lieuPrincipal()?.id || "",
+          changer: id => { ecrire([...elements.values()].filter(x => x.principal !== (x.id === id)).map(x => ({ ...x, principal: x.id === id }))); vibrer("succes"); } },
+        { nom: "Ouvrir sur", choix: [["accueil", "Accueil"], ["recherche", "Recherche"]], ...regl("ouverture", "accueil") },
+        { nom: "Colonnes", choix: [["1", "1"], ["2", "2"]], ...regl("colonnes", "2", v => { document.documentElement.dataset.cols = v; }) },
+        { nom: "Ajouter", choix: [["facile", "Barre en bas"], ["menu", "Menu ⋯"]], ...regl("ajout", "facile") },
+        { nom: "Glisser le menu", choix: [["bord", "Bord"], ["partout", "Partout"], ["non", "Non"]], ...regl("glisserMenu", "bord") }
+      ] },
+      { titre: "Recherche", lignes: [
+        { nom: "Emplacement", choix: [["complet", "Complet"], ["court", "Court"]], ...regl("chemin", "complet") }
+      ] },
+      { titre: "Rangement", lignes: [
+        { nom: "Statuts et tags", ouvrir: () => naviguer("etiquettes") },
+        { nom: "Icônes", ouvrir: () => naviguer("icones") },
+        { nom: "Archive", ouvrir: () => naviguer("archive") }
+      ] }
+    ],
+    affichage: [
+      { nom: "Animations", choix: [["simples", "Simples"], ["completes", "Complètes"], ["max", "Max"]],
+        ...regl("animations", "completes", v => { document.documentElement.dataset.anim = v; }) },
+      navigator.vibrate ? { nom: "Vibration", interrupteur: true, ...regl("vibrations", true, () => vibrer("succes")) } : null
+    ]
+  });
 }
 // --- Réglages › Icônes : mettre de côté des groupes entiers (interrupteur) ou une icône (la toucher) ---
 // Synchronisé (donnees.iconesCachees) et gardé dans l'Excel. Une icône déjà utilisée reste affichée sur ses éléments.
@@ -2043,13 +2074,7 @@ document.addEventListener("click", ev => {
   if ((b = el("[data-choix-type]"))) { ouvrirChoixType(b); return; }
   if (choixType) { fermerChoixType(); if (!el("input, textarea")) return; }
   if ((b = el("[data-aller]"))) { const a = b.dataset.aller; a === "accueil" ? naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : "") : naviguer(a); return; }
-  if ((b = el("[data-theme-choix]"))) { changerReglage("theme", b.dataset.themeChoix); window.appliquerTheme(b.dataset.themeChoix); afficherTheme(); return; }
-  if ((b = el("[data-ajout-choix]"))) { changerReglage("ajout", b.dataset.ajoutChoix); afficherReglages(); return; }
-  if ((b = el("[data-glisser-choix]"))) { changerReglage("glisserMenu", b.dataset.glisserChoix); afficherReglages(); return; }
-  if ((b = el("[data-vib-choix]"))) { changerReglage("vibrations", b.dataset.vibChoix === "oui"); afficherReglages(); vibrer("succes"); return; }
-  if ((b = el("[data-cols-choix]"))) { changerReglage("colonnes", b.dataset.colsChoix); document.documentElement.dataset.cols = b.dataset.colsChoix; afficherReglages(); return; }
-  if ((b = el("[data-anim-choix]"))) { changerReglage("animations", b.dataset.animChoix); document.documentElement.dataset.anim = b.dataset.animChoix; afficherReglages(); return; }
-  if (t === $("ecran-reglages") || t === $("ecran-theme") || t === $("ecran-archive") || t === $("ecran-etiquettes") || t === $("ecran-icones") || t === $("ecran-garder")) { naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : ""); return; }
+  if (t === $("ecran-reglages") || t === $("ecran-archive") || t === $("ecran-etiquettes") || t === $("ecran-icones") || t === $("ecran-garder")) { naviguer(hashSous && !COUCHES.includes(cleDe(hashSous)) ? hashSous : ""); return; }
   if ((b = el("[data-restaurer]"))) { restaurer(b.dataset.restaurer); return; }
   if ((b = el("[data-supprimer-def]"))) { supprimerDefinitif(b.dataset.supprimerDef); return; }
   // Je garde ?
@@ -2367,10 +2392,6 @@ document.addEventListener("keydown", ev => {
   }
 });
 $("btn-connexion").addEventListener("click", seConnecter);
-$("btn-deconnexion").addEventListener("click", () => signOut(auth).then(() => location.reload()));
-$("ouvrir-notes").addEventListener("click", () => {
-  NotesIdees.ouvrir(donnees.idees, texte => { donnees.idees = texte; sauverDonnees(); });
-});
 
 // ---------- 7. Glisser : réordonner ou ranger ailleurs (v0.9.3) ----------
 // Téléphone : appui long (0,4 s) puis glisser. PC : glisser direct à la souris. Une étiquette suit le doigt.
@@ -2740,7 +2761,8 @@ function ligneXL(e) {
     principal: e.principal ? "Oui" : "", ordre: e.ordre ?? "", historique: e.historique.length ? JSON.stringify(e.historique) : "",
     raison: e.archive ? RAISONS[e.archive.raison] : "", sorti: e.archive ? iso(e.archive.le) : "", de: e.archive?.de || "", avec: e.archive?.avec || "" };
 }
-$("btn-export").addEventListener("click", async () => {
+// Appelé par Réglages › Données (et le rappel de sauvegarde) : true si le fichier est parti
+async function exporterExcel() {
   try {
     const ExcelJS = await chargerExcelJS();
     const wb = new ExcelJS.Workbook();
@@ -2776,10 +2798,10 @@ $("btn-export").addEventListener("click", async () => {
       ...donnees.iconesCachees.groupes.map(g => ({ sorte: "Groupe d'icônes caché", nom: g, couleur: "", id: "" })),
       ...donnees.iconesCachees.icones.map(k => ({ sorte: "Icône cachée", nom: ICONES_CHOIX[k] || k, couleur: "", id: k }))], { hauteur: 21 });
     await telechargerClasseur(wb, NOM_APPLI);
-  } catch (err) { afficherToast("Export impossible : " + err.message, null); }
-});
+    return true;
+  } catch (err) { afficherToast("Export impossible : " + err.message, null); return false; }
+}
 
-$("btn-import").addEventListener("click", () => $("fichier-import").click());
 $("fichier-import").addEventListener("change", async ev => {
   const f = ev.target.files[0];
   ev.target.value = "";
@@ -2888,5 +2910,4 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
     .observe($("voile"), { attributes: true, attributeFilter: ["hidden"] });
 }
 
-$("version").textContent = VERSION;
 if (MODE_DEMO) demarrerDemo(); else demarrerFirebase();
