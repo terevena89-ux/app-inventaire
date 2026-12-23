@@ -1,5 +1,8 @@
 # Inventaire — journal des nouveautés
 
+## 0.12.3 — 2026-12-23
+- Corrigé : statuts, couleurs des tags, icônes cachées et notes pouvaient être remplacés s’ils étaient modifiés avant d’être reçus. L’appli attend maintenant de les avoir.
+
 ## 0.12.2 — 2026-12-19
 - Réglages dans l’ordre commun à toutes mes applis : Accueil, Recherche, Rangement, puis Affichage › Données › Compte › À propos.
 - Nouveaux réglages : ouvrir l’appli sur l’accueil ou directement dans la recherche ; emplacement complet ou court (les deux derniers rangements) dans les résultats.

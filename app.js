@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.12.2";
+const VERSION = "v0.12.3";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).
@@ -185,9 +185,17 @@ function effacer(ids) {
   }
 }
 let videHorsLigne = false;  // 1er lancement sans réseau : données pas encore reçues
+// Document « donnees » reçu ? À part des éléments : Clean to go met lieux et pièces dans le même cache, l'appli peut
+// donc s'ouvrir avec eux et des réglages par défaut (les enregistrer effaçait statuts, couleurs de tags et notes)
+let donneesRecues = false;
+function peutEcrire() {
+  if (MODE_DEMO || donneesRecues) return true;
+  afficherToast(navigator.onLine ? "Chargement : réessaie dans un instant" : "Hors ligne : attends le réseau pour modifier", null);
+  return false;
+}
 function sauverDonnees() {
   if (MODE_DEMO) { sauverDemo(); return; }
-  if (videHorsLigne) return;   // écraserait mes vrais réglages au retour du réseau
+  if (!peutEcrire()) return;
   setDoc(refDonnees(), { ...donnees, maj: serverTimestamp() }).catch(erreurEcriture);
 }
 function sauverDemo() {
@@ -220,6 +228,7 @@ function demarrerFirebase() {
     texteCompte = `Connecté : ${user.displayName || user.email}`;
     onSnapshot(refDonnees(), { includeMetadataChanges: true }, snap => {
       metaDonnees = snap.metadata; majSynchro();
+      if (snap.exists() || !snap.metadata.fromCache) donneesRecues = true;
       if (snap.exists()) {
         donnees = normaliserDonnees(snap.data());
         NotesIdees.maj(donnees.idees);
@@ -1612,7 +1621,7 @@ ReglagesCommuns.init({
   classeEcran: "modale",
   icone: nom => nom === "chevron" ? icone("chevron-right") : "",
   theme: { lire: () => reglages.theme, changer: v => { changerReglage("theme", v); window.appliquerTheme(v); } },
-  notes: () => NotesIdees.ouvrir(donnees.idees, texte => { donnees.idees = texte; sauverDonnees(); }),
+  notes: () => { if (peutEcrire()) NotesIdees.ouvrir(donnees.idees, texte => { donnees.idees = texte; sauverDonnees(); }); },
   excel: { exporter: exporterExcel, importer: () => $("fichier-import").click() },
   compte: { info: () => texteCompte, synchro: $("bloc-synchro"), deconnecter: MODE_DEMO ? null : () => signOut(auth).then(() => location.reload()) },
   reinit: { cles: [CLE_REGLAGES] },
@@ -1663,6 +1672,7 @@ function afficherIconesReglage() {
   }).join("");
 }
 function basculerIconeReglage(sorte, val) {
+  if (!peutEcrire()) return;
   const c = donnees.iconesCachees, liste = sorte === "groupe" ? c.groupes : c.icones;
   const i = liste.indexOf(val);
   i >= 0 ? liste.splice(i, 1) : liste.push(val);
@@ -1801,6 +1811,7 @@ function renommerEtiq(k, nouveau) {
   const { sorte, val } = cleEtiq(k);
   nouveau = nouveau.trim().replace(sorte === "t" ? /^#+/ : /^$/, "").trim();
   if (!nouveau || nouveau === (sorte === "t" ? val : statutDe(val)?.nom)) return;
+  if (!peutEcrire()) return;
   if (sorte === "s") {
     donnees.statuts = donnees.statuts.map(s => s.id === val ? { ...s, nom: nouveau.slice(0, 30) } : s);
     sauverDonnees(); rafraichir(); afficherEtiquettes();
@@ -1817,6 +1828,7 @@ function renommerEtiq(k, nouveau) {
   afficherEtiquettes();
 }
 function supprimerEtiq(k) {
+  if (!peutEcrire()) return;
   const { sorte, val } = cleEtiq(k);
   const avantDonnees = JSON.parse(JSON.stringify({ statuts: donnees.statuts, tagsCouleurs: donnees.tagsCouleurs }));
   const touches = [...elements.values()].filter(e => sorte === "t" ? e.tags.includes(val) : e.etat === val);
@@ -1831,6 +1843,7 @@ function supprimerEtiq(k) {
   });
 }
 function nouvelleEtiq(sorte) {
+  if (!peutEcrire()) return;
   const libres = Object.keys(PALETTE);
   const coul = libres[(sorte === "t" ? Object.keys(donnees.tagsCouleurs).length : donnees.statuts.length) * 7 % libres.length];
   if (sorte === "s") {
@@ -2105,6 +2118,7 @@ document.addEventListener("click", ev => {
     if ((b = el("[data-etiq-suppr]"))) { supprimerEtiq(b.dataset.etiqSuppr); return; }
     if ((b = el("[data-etiq-nouveau]"))) { nouvelleEtiq(b.dataset.etiqNouveau); return; }
     if ((b = el("[data-etiq-coul]"))) {
+      if (!peutEcrire()) return;
       const { sorte, val } = cleEtiq(etiq.ouvert), c = b.dataset.etiqCoul;
       if (sorte === "t") donnees.tagsCouleurs[val] = c;
       else donnees.statuts = donnees.statuts.map(s => s.id === val ? { ...s, couleur: c } : s);
@@ -2860,6 +2874,7 @@ $("fichier-import").addEventListener("change", async ev => {
     lireOnglet(wb.getWorksheet("Inventaire") || wb.worksheets[0], false);
     lireOnglet(wb.getWorksheet("Archive"), true);
     if (!lus.length) { afficherToast("Rien à importer", null); return; }
+    if (!peutEcrire()) return;
     // Sans « Dans (ID) » (fichier fait à la main) : on retrouve le parent par son chemin « A › B › C »
     const ids = new Set(lus.map(l => l.id));
     const parChemin = new Map();
