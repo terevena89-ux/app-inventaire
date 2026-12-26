@@ -21,7 +21,7 @@ import { normaliserVue, vueHTML, ajusterEtiquettes, ouvrirEditeurVue, fermerEdit
 
 // ---------- 1. Base et données ----------
 
-const VERSION = "v0.12.3";
+const VERSION = "v0.12.4";
 const NOM_APPLI = "app-inventaire";
 
 // Tout est un « élément » (lieu, pièce, meuble, boîte, objet) rangé dans un autre (parent).

@@ -1,6 +1,6 @@
 // Service worker : garde une copie de l'appli pour l'ouvrir sans réseau, et la met à jour.
 // À CHAQUE NOUVELLE VERSION : changer le numéro ci-dessous.
-const CACHE = "inventaire-v0.12.3";
+const CACHE = "inventaire-v0.12.4";
 
 const FICHIERS = [
   "./", "index.html", "style.css", "app.js", "plan.js", "vue.js", "relier.js", "champs-mobile.js", "notes-idees.js", "reglages-communs.js", "CHANGELOG.md", "garde-fiche.js", "excel-style.js", "firebase-config.js",
@@ -30,7 +30,8 @@ self.addEventListener("install", e => {
 self.addEventListener("activate", e => {
   e.waitUntil(
     caches.keys()
-      .then(noms => Promise.all(noms.filter(n => n !== CACHE && n !== LIBS).map(n => caches.delete(n))))
+      // Caches shared by all my apps (same github.io origin): only delete our own prefix, else the others die offline
+      .then(noms => Promise.all(noms.filter(n => n.startsWith("inventaire-") && n !== CACHE && n !== LIBS).map(n => caches.delete(n))))
       .then(() => self.clients.claim())
   );
 });

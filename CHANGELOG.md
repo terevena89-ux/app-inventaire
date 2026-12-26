@@ -1,5 +1,8 @@
 # Inventaire — journal des nouveautés
 
+## 0.12.4 — 2026-12-26
+- Corrigé : l’appli ne s’ouvrait plus sans réseau après la mise à jour d’une autre appli. Chacune ne supprime plus que ses propres anciennes copies.
+
 ## 0.12.3 — 2026-12-23
 - Corrigé : statuts, couleurs des tags, icônes cachées et notes pouvaient être remplacés s’ils étaient modifiés avant d’être reçus. L’appli attend maintenant de les avoir.
 
